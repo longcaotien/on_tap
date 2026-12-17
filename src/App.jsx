@@ -1,0 +1,313 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check,
+  ChevronRight, CircleHelp, Clock3, FlaskConical, GraduationCap,
+  LayoutDashboard, Leaf, LogOut, Menu, Plus, Search, Settings2, ShieldCheck,
+  Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole,
+} from 'lucide-react';
+import { getApps, initializeApp } from '@firebase/app';
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
+
+const subjectDefaults = [
+  { id: 'bio', title: 'Sinh học', subtitle: 'Sinh học 11 · BioMaster', color: 'sage', icon: 'leaf', label: 'BIOLOGY', chapters: '5 chuyên đề', lessons: 136, description: 'Quang hợp, hô hấp, tiêu hóa và hệ tuần hoàn.', url: 'https://longcaotien.github.io/on_tap_sinh_hoc/', open: true, source: 'longcaotien/on_tap_sinh_hoc' },
+  { id: 'physics', title: 'Vật lý', subtitle: 'Vật lý 11 · Sóng & Ánh sáng', color: 'blue', icon: 'atom', label: 'PHYSICS', chapters: '8 chủ đề', lessons: 40, description: 'Sóng cơ, sóng điện từ và các dạng bài tập.', url: 'https://longcaotien.github.io/on_tn_ly/', open: true, source: 'longcaotien/on_tn_ly' },
+  { id: 'chem', title: 'Hóa học', subtitle: 'Hóa học 11 · Học kỳ I', color: 'coral', icon: 'flask', label: 'CHEMISTRY', chapters: 'Theo chuyên đề', lessons: 90, description: 'Trắc nghiệm và đúng – sai, có giải thích chi tiết.', url: 'https://longcaotien.github.io/on_tap_hh/', open: true, source: 'longcaotien/on_tap_hh' },
+];
+const seedLessons = [
+  { id: 'lesson-bio', subjectId: 'bio', title: 'Hệ tuần hoàn ở động vật', detail: 'Bài 10 · Ôn tập trọng tâm', kind: 'Bài học', open: true },
+  { id: 'lesson-phys', subjectId: 'physics', title: 'Sóng cơ & thông số sóng', detail: 'Chương Sóng · 32 câu trắc nghiệm', kind: 'Luyện tập', open: true },
+  { id: 'lesson-chem', subjectId: 'chem', title: 'Hóa học 11 · Học kỳ I', detail: '80 câu trắc nghiệm · 10 câu đúng/sai', kind: 'Bài kiểm tra', open: true },
+];
+const SUBJECTS_KEY = 'ontap-hub-subjects-v1';
+const LESSONS_KEY = 'ontap-hub-lessons-v1';
+const PROGRESS_KEY = 'ontap-hub-progress-v1';
+const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@example.com').toLowerCase();
+
+function readStore(key, fallback) {
+  try { const value = JSON.parse(localStorage.getItem(key)); return value ?? fallback; } catch { return fallback; }
+}
+function IconFor({ name, size = 22, ...props }) {
+  const common = { size, strokeWidth: 1.8, ...props };
+  if (name === 'leaf') return <Leaf {...common} />;
+  if (name === 'atom') return <Atom {...common} />;
+  return <FlaskConical {...common} />;
+}
+function useFirebaseAuth() {
+  const [auth, setAuth] = useState(null);
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const env = import.meta.env;
+    const config = {
+      apiKey: env.VITE_FIREBASE_API_KEY,
+      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+      projectId: env.VITE_FIREBASE_PROJECT_ID,
+      appId: env.VITE_FIREBASE_APP_ID,
+    };
+    if (Object.values(config).some((item) => !item)) { setReady(true); return; }
+    try {
+      const app = getApps().length ? getApps()[0] : initializeApp(config);
+      const firebaseAuth = getAuth(app);
+      setAuth(firebaseAuth);
+      return onAuthStateChanged(firebaseAuth, (currentUser) => { setUser(currentUser); setReady(true); });
+    } catch (error) { console.error('Firebase init failed', error); setReady(true); }
+  }, []);
+  return { auth, user, setUser, ready };
+}
+
+function App() {
+  const [subjects, setSubjects] = useState(() => readStore(SUBJECTS_KEY, subjectDefaults));
+  const [lessons, setLessons] = useState(() => readStore(LESSONS_KEY, seedLessons));
+  const [progress, setProgress] = useState(() => readStore(PROGRESS_KEY, {}));
+  const [page, setPage] = useState(() => window.location.pathname.endsWith('/admin.html') ? 'admin' : 'home');
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState('Tất cả');
+  const [modal, setModal] = useState('');
+  const [toast, setToast] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [mobileNav, setMobileNav] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const { auth, user, setUser, ready: authReady } = useFirebaseAuth();
+  const admin = user?.email?.toLowerCase() === ADMIN_EMAIL || user?.email === 'preview@ontap.local';
+
+  useEffect(() => { localStorage.setItem(SUBJECTS_KEY, JSON.stringify(subjects)); }, [subjects]);
+  useEffect(() => { localStorage.setItem(LESSONS_KEY, JSON.stringify(lessons)); }, [lessons]);
+  useEffect(() => { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); }, [progress]);
+  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 2800); return () => clearTimeout(timer); }, [toast]);
+  useEffect(() => {
+    if (page !== 'admin' || !authReady || admin) return;
+    setAuthError(user
+      ? `Tài khoản ${user.email || 'này'} chưa có quyền quản trị. Hãy dùng email đã khai báo trong VITE_ADMIN_EMAIL.`
+      : auth ? '' : 'Trang quản trị cần cấu hình Firebase Authentication trước khi đăng nhập.');
+    setModal('login');
+  }, [page, authReady, admin, user, auth]);
+  useEffect(() => {
+    const onHistory = () => setPage(window.location.pathname.endsWith('/admin.html') ? 'admin' : 'home');
+    window.addEventListener('popstate', onHistory);
+    return () => window.removeEventListener('popstate', onHistory);
+  }, []);
+  useEffect(() => {
+    const onShortcut = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        document.querySelector('.search-box input')?.focus();
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, []);
+
+  const filteredSubjects = useMemo(() => subjects.filter((subject) => {
+    const matchesText = `${subject.title} ${subject.subtitle} ${subject.description}`.toLowerCase().includes(query.toLowerCase());
+    const matchesFilter = filter === 'Tất cả' || (filter === 'Đang mở' ? subject.open : !subject.open);
+    return matchesText && matchesFilter;
+  }), [subjects, query, filter]);
+  const activeLessons = lessons.filter((lesson) => lesson.open);
+  const totalQuestions = subjects.reduce((sum, subject) => sum + Number(subject.lessons || 0), 0);
+  const completed = Object.values(progress).reduce((sum, count) => sum + Number(count || 0), 0);
+  const overall = totalQuestions ? Math.min(100, Math.round((completed / totalQuestions) * 100)) : 0;
+
+  function goTo(nextPage) {
+    const directory = new URL('.', window.location.href).pathname;
+    const destination = nextPage === 'admin' ? `${directory}admin.html` : directory;
+    if (window.location.pathname !== destination) window.history.pushState({}, '', destination);
+    setPage(nextPage); setMobileNav(false); window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  async function googleLogin() {
+    if (!auth) { setAuthError('Chưa có cấu hình Firebase. Hãy thêm các biến VITE_FIREBASE_* theo README để bật đăng nhập Google.'); return; }
+    try { await signInWithPopup(auth, new GoogleAuthProvider()); setModal(''); setToast('Đăng nhập thành công'); }
+    catch (error) { setAuthError(error.code === 'auth/popup-closed-by-user' ? 'Cửa sổ đăng nhập đã đóng.' : `Không thể đăng nhập: ${error.message}`); }
+  }
+  function previewLogin() { setUser({ email: 'preview@ontap.local', displayName: 'Admin bản xem trước', photoURL: '' }); setModal(''); setAuthError(''); setToast('Đã vào chế độ quản trị bản xem trước'); }
+  async function logout() { if (auth) await signOut(auth); setUser(null); goTo('home'); setToast('Đã đăng xuất'); }
+  function saveSubject(form) {
+    if (editing) setSubjects((current) => current.map((item) => item.id === editing.id ? { ...item, ...form } : item));
+    else setSubjects((current) => [...current, { ...form, id: `custom-${Date.now()}`, color: 'blue', icon: 'flask', label: 'MÔN HỌC', open: true, source: 'Liên kết do quản trị viên thêm' }]);
+    setModal(''); setEditing(null); setToast(editing ? 'Đã lưu thay đổi' : 'Đã thêm môn học');
+  }
+  function saveLesson(form) {
+    if (editing) setLessons((current) => current.map((item) => item.id === editing.id ? { ...item, ...form } : item));
+    else setLessons((current) => [{ ...form, id: `lesson-${Date.now()}`, open: true }, ...current]);
+    setModal(''); setEditing(null); setToast(editing ? 'Đã cập nhật bài' : 'Đã tạo bài mới');
+  }
+  function removeSubject(subject) {
+    if (!window.confirm(`Xóa môn “${subject.title}” khỏi bảng điều khiển?`)) return;
+    setSubjects((current) => current.filter((item) => item.id !== subject.id));
+    setToast('Đã xóa môn học khỏi danh sách');
+  }
+  function removeLesson(lesson) {
+    if (!window.confirm(`Xóa “${lesson.title}”?`)) return;
+    setLessons((current) => current.filter((item) => item.id !== lesson.id)); setToast('Đã xóa bài');
+  }
+  function startLesson(lesson) {
+    const subject = subjects.find((item) => item.id === lesson.subjectId);
+    if (!subject?.url) { setToast('Bài này chưa có liên kết nguồn'); return; }
+    window.open(subject.url, '_blank', 'noopener,noreferrer');
+    setProgress((current) => ({ ...current, [subject.id]: Math.min(Number(subject.lessons || 0), Number(current[subject.id] || 0) + 1) }));
+  }
+  function resetProgress() { if (window.confirm('Đặt lại tiến độ trên thiết bị này?')) { setProgress({}); setToast('Đã đặt lại tiến độ'); } }
+
+  const currentPageTitle = ({ home: 'Tổng quan', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
+  return <div className="app-shell">
+    <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
+      <button className="brand" onClick={() => goTo('home')} aria-label="Về trang chủ">
+        <span className="brand-mark"><BookOpen size={20} strokeWidth={2.2} /></span>
+        <span className="brand-name">góc<span>ôn tập</span><small>STUDY CLUB · 11</small></span>
+        <span className="brand-star">✳</span>
+      </button>
+      <div className="sidebar-label">KHÔNG GIAN HỌC</div>
+      <nav className="main-nav">
+        <NavButton icon={<LayoutDashboard />} label="Tổng quan" selected={page === 'home'} onClick={() => goTo('home')} />
+        <NavButton icon={<BookOpen />} label="Môn học" selected={page === 'subjects'} onClick={() => goTo('subjects')} count={subjects.length} />
+        <NavButton icon={<CalendarDays />} label="Lịch kiểm tra" selected={page === 'schedule'} onClick={() => goTo('schedule')} />
+        <NavButton icon={<Activity />} label="Tiến độ học" selected={page === 'stats'} onClick={() => goTo('stats')} />
+      </nav>
+      <div className="sidebar-label sidebar-subject-label">MÔN CỦA BẠN <button onClick={() => goTo('subjects')} aria-label="Xem môn học"><Plus size={14} /></button></div>
+      <div className="side-subject-list">{subjects.map((subject) => <button className="side-subject" key={subject.id} onClick={() => { setFilter('Tất cả'); setQuery(''); goTo('subjects'); }}>
+        <span className={`subject-dot ${subject.color}`}><IconFor name={subject.icon} size={15} /></span><span>{subject.title}</span><i className={subject.open ? 'is-open' : ''} />
+      </button>)}</div>
+      <div className="sidebar-spacer" />
+      <div className="study-note"><div className="note-doodle">✳</div><strong>Học một chút,<br />giỏi hơn mỗi ngày.</strong><span>Nhịp học của bạn, do bạn chọn.</span><div className="note-dots">•••</div></div>
+      <div className="sidebar-user">
+        {user ? <><div className="user-avatar">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || 'A').slice(0, 1).toUpperCase()}</div><div className="user-lines"><strong>{user.displayName || user.email?.split('@')[0]}</strong><span>{admin ? 'Quản trị viên' : 'Thành viên'}</span></div><button className="tiny-icon" onClick={logout} title="Đăng xuất"><LogOut size={15} /></button></> : <><div className="user-avatar guest-avatar"><GraduationCap size={17} /></div><div className="user-lines"><strong>Khách ghé thăm</strong><span>Tiến độ lưu trên máy</span></div><button className="tiny-icon" onClick={() => { setAuthError(''); setModal('login'); }} title="Đăng nhập"><ChevronRight size={17} /></button></>}
+      </div>
+      <button className="mobile-close" onClick={() => setMobileNav(false)} aria-label="Đóng menu"><X /></button>
+    </aside>
+    {mobileNav && <button className="mobile-backdrop" aria-label="Đóng menu" onClick={() => setMobileNav(false)} />}
+    <main className="main-area">
+      <header className="topbar">
+        <div className="top-left"><button className="mobile-menu" onClick={() => setMobileNav(true)} aria-label="Mở menu"><Menu /></button><span className="crumb">Không gian học</span><ChevronRight size={14} /><strong>{currentPageTitle}</strong></div>
+        <div className="top-actions">
+          <label className="search-box"><Search size={16} /><input value={query} onChange={(event) => { setQuery(event.target.value); if (event.target.value) goTo('subjects'); }} placeholder="Tìm bài học..." /><kbd>⌘ K</kbd></label>
+          <span className="top-divider" />
+          <button className="notification-button" title="Thông báo" onClick={() => setToast('Chưa có thông báo mới.')}><Bell size={18} /><i /></button>
+          {user ? <button className="top-avatar" onClick={logout} title="Đăng xuất">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || 'A').slice(0, 1).toUpperCase()}</button> : <button className="top-login" onClick={() => { setAuthError(''); setModal('login'); }}>Đăng nhập <ArrowRight size={15} /></button>}
+        </div>
+      </header>
+      <div className="page-content">
+        {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onSetFilter={setFilter} onQuery={setQuery} />}
+        {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => window.open(subject.url, '_blank', 'noopener,noreferrer')} admin={admin} onAdd={() => { if (!admin) return openAdmin(); setEditing(null); setModal('subject'); }} />}
+        {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { if (!admin) return openAdmin(); setEditing(null); setModal('lesson'); }} admin={admin} />}
+        {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
+        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
+      </div>
+      <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Ba trang ôn tập liên kết trực tiếp, mở trong thẻ mới.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
+    </main>
+    {modal === 'login' && <LoginModal onClose={() => setModal('')} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} />}
+    {modal === 'subject' && <SubjectModal subject={editing} onClose={() => { setModal(''); setEditing(null); }} onSave={saveSubject} />}
+    {modal === 'lesson' && <LessonModal lesson={editing} subjects={subjects} onClose={() => { setModal(''); setEditing(null); }} onSave={saveLesson} />}
+    {toast && <div className="toast"><span><Check size={16} /></span>{toast}</div>}
+  </div>;
+}
+
+function NavButton({ icon, label, selected, onClick, count }) {
+  return <button className={`nav-item ${selected ? 'selected' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{count !== undefined && <small>{count}</small>}</button>;
+}
+
+function Dashboard({ subjects, lessons, progress, overall, completed, onPage, onStart, onSetFilter, onQuery }) {
+  const hour = new Date().getHours();
+  const greeting = hour < 11 ? 'Chào buổi sáng' : hour < 17 ? 'Chào buổi chiều' : 'Chào buổi tối';
+  const day = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  return <>
+    <div className="welcome-line"><span className="eyebrow"><span className="live-dot" /> {greeting} · {day}</span><button className="quick-link" onClick={() => onPage('schedule')}>Xem lịch học <ArrowRight size={14} /></button></div>
+    <section className="hero-card">
+      <div className="hero-copy"><span className="hero-kicker"><Sparkles size={14} /> CHẬM MÀ CHẮC</span><h1>Mỗi ngày một chút,<br /><em>giỏi hơn một chút.</em></h1><p>Gom tất cả góc ôn tập của bạn vào một nơi.<br className="desktop-only" /> Chọn môn học và bắt đầu theo nhịp riêng.</p><button className="hero-button" onClick={() => { onSetFilter('Đang mở'); onQuery(''); onPage('subjects'); }}>Khám phá môn học <ArrowRight size={16} /></button><div className="hero-footnote"><span className="avatar-stack"><i>✿</i><i>✎</i><i>☼</i></span><span>Không áp lực. Cứ tiến lên.</span></div></div>
+      <div className="hero-art" aria-hidden="true"><div className="art-sun" /><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-book"><div className="book-page page-left"><i /><i /><i /></div><div className="book-page page-right"><i /><i /><i /></div><div className="book-spine" /></div><div className="art-leaf leaf-one">✳</div><div className="art-leaf leaf-two">✦</div><div className="art-label">TRANG MỚI<br /><b>CHỜ BẠN</b></div><div className="art-scribble">✧</div><div className="art-spark">✳</div></div>
+      <div className="hero-paper-note"><span>HÔM NAY</span><b>là ngày tốt<br />để bắt đầu.</b><div>✦</div></div>
+    </section>
+    <section className="stat-strip">
+      <div className="stat-cell"><span className="stat-icon stat-purple"><BookOpen size={17} /></span><div><small>MÔN HỌC</small><strong>{subjects.length}<i> môn</i></strong></div></div>
+      <span className="stat-separator" />
+      <div className="stat-cell"><span className="stat-icon stat-orange"><Target size={17} /></span><div><small>CÂU HỎI CÓ SẴN</small><strong>{subjects.reduce((total, subject) => total + Number(subject.lessons || 0), 0).toLocaleString('vi-VN')}<i> câu</i></strong></div></div>
+      <span className="stat-separator" />
+      <div className="stat-cell"><span className="stat-icon stat-green"><Activity size={17} /></span><div><small>TIẾN ĐỘ CỦA BẠN</small><strong>{overall}<i>%</i></strong></div></div>
+      <span className="stat-separator" />
+      <div className="stat-cell stat-small-progress"><div className="mini-progress"><div className="progress-ring" style={{ '--progress': `${overall}%` }}><span>{overall}%</span></div><div><small>ĐÃ LUYỆN</small><strong>{completed}<i> câu</i></strong></div></div><ArrowDownRight size={16} className="stat-trend" /></div>
+    </section>
+    <section className="section-block open-section">
+      <div className="section-heading"><div><span className="eyebrow section-eyebrow">LỐI VÀO NHANH</span><h2>Bài đang mở <span className="tiny-star">✳</span></h2><p>Tiếp tục ôn tập từ những nơi bạn đang học.</p></div><button className="text-link" onClick={() => onPage('subjects')}>Tất cả môn học <ArrowRight size={15} /></button></div>
+      <div className="subject-grid">{subjects.map((subject, index) => <SubjectCard key={subject.id} subject={subject} progress={progress[subject.id] || 0} index={index} onClick={() => window.open(subject.url, '_blank', 'noopener,noreferrer')} />)}</div>
+    </section>
+    <section className="lower-grid">
+      <div className="activity-panel panel-card"><div className="panel-heading"><div><span className="eyebrow section-eyebrow">BẮT NHỊP HỌC TẬP</span><h3>Bài học & kiểm tra</h3></div><button className="icon-soft" onClick={() => onPage('schedule')} aria-label="Mở lịch"><ArrowRight size={17} /></button></div>
+        {lessons.length ? <div className="lesson-list">{lessons.slice(0, 3).map((lesson) => { const subject = subjects.find((item) => item.id === lesson.subjectId); return <button className="lesson-row" key={lesson.id} onClick={() => onStart(lesson)}><span className={`lesson-type-icon ${subject?.color || 'blue'}`}><IconFor name={subject?.icon || 'flask'} size={17} /></span><span className="lesson-text"><strong>{lesson.title}</strong><small>{lesson.detail}</small></span><span className="lesson-status"><i />{lesson.kind}</span><ArrowRight size={15} className="lesson-arrow" /></button>; })}</div> : <EmptyNotice text="Chưa có bài học hoặc kiểm tra nào được mở." />}
+        <button className="schedule-link" onClick={() => onPage('schedule')}><CalendarDays size={15} /> Xem toàn bộ lịch học <ArrowRight size={14} /></button>
+      </div>
+      <div className="focus-card"><div className="focus-scribble">✳</div><span className="eyebrow">MẸO NHỎ HÔM NAY</span><h3>Học theo phiên<br />ngắn thôi nhé.</h3><p>25 phút tập trung, 5 phút nghỉ. Một nhịp nhỏ cũng tạo nên khác biệt lớn.</p><div className="focus-bottom"><span><Clock3 size={14} /> 25 phút</span><span className="focus-illustration">✎</span></div><div className="focus-stamp">NHẸ NHÀNG<br />MỖI NGÀY</div></div>
+    </section>
+    <div className="integration-note"><span className="integration-icon"><Link2 size={17} /></span><span><b>Ba trang học, một điểm đến.</b> Mỗi môn sẽ mở nội dung gốc trong thẻ mới — tiến độ bài tập vẫn được lưu tại trang học tương ứng.</span><button onClick={() => onPage('subjects')}>Tìm hiểu <ArrowRight size={14} /></button></div>
+  </>;
+}
+
+function SubjectCard({ subject, progress = 0, index, onClick }) {
+  return <article className={`subject-card ${subject.color} card-index-${index % 3}`}>
+    <div className="card-top"><span className="subject-icon"><IconFor name={subject.icon} size={21} /></span><span className={`open-pill ${subject.open ? '' : 'closed'}`}><i />{subject.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span></div>
+    <span className="card-label">{subject.label}</span><h3>{subject.title}</h3><p className="subject-subtitle">{subject.subtitle}</p><p className="subject-description">{subject.description}</p>
+    <div className="card-meta"><span><BookOpen size={14} /> {subject.chapters}</span><span><Target size={14} /> {subject.lessons} câu</span></div>
+    <div className="card-progress"><div className="progress-caption"><span>Tiến độ cá nhân</span><b>{subject.lessons ? Math.round(progress / subject.lessons * 100) : 0}%</b></div><div className="progress-track"><i style={{ width: `${subject.lessons ? Math.min(100, progress / subject.lessons * 100) : 0}%` }} /></div></div>
+    <button className="card-open" onClick={onClick} disabled={!subject.open}>{subject.open ? <>Vào ôn tập <ArrowRight size={16} /></> : <>Chưa mở <LockKeyhole size={15} /></>}</button>
+    <div className="card-decoration">{subject.icon === 'leaf' ? '✳' : subject.icon === 'atom' ? '◉' : '✦'}</div>
+  </article>;
+}
+
+function SubjectsPage({ subjects, filter, setFilter, query, onEdit, onStart, admin, onAdd }) {
+  const tabs = ['Tất cả', 'Đang mở', 'Tạm đóng'];
+  return <><PageIntro tag="THƯ VIỆN HỌC TẬP" title={<>Môn học của bạn<span className="period">.</span></>} body="Ba môn học, ba cách khám phá. Chọn một chủ đề và đi tiếp từ nơi bạn dừng lại." action={admin && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Thêm môn học</button>} />
+    <div className="subject-toolbar"><div className="filter-pills">{tabs.map((tab) => <button key={tab} className={filter === tab ? 'active' : ''} onClick={() => setFilter(tab)}>{tab}{tab === 'Tất cả' && <span>{subjects.length}</span>}</button>)}</div><span className="result-count">{query ? `Kết quả cho “${query}”` : `${subjects.length} môn trong thư viện`}</span></div>
+    {subjects.length ? <div className="subject-grid subjects-page-grid">{subjects.map((subject, index) => <SubjectCard key={subject.id} subject={subject} index={index} onClick={() => onStart(subject)} />)}</div> : <div className="empty-panel"><Search size={25} /><h3>Chưa tìm thấy môn học</h3><p>Thử từ khóa khác hoặc bỏ bộ lọc nhé.</p></div>}
+    <div className="source-footnote"><Link2 size={16} /> Nội dung ôn tập được cung cấp bởi các trang gốc của Long Cao Tiến. <span>Tiến độ từng câu được lưu riêng tại từng môn.</span></div>
+  </>;
+}
+
+function SchedulePage({ lessons, subjects, onStart, onAdd, admin }) {
+  const openLessons = lessons.filter((lesson) => lesson.open);
+  const closedLessons = lessons.filter((lesson) => !lesson.open);
+  return <><PageIntro tag="KẾ HOẠCH ÔN TẬP" title={<>Lịch kiểm tra<span className="period">.</span></>} body="Theo dõi những bài luyện tập và bài kiểm tra đang được mở." action={admin && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Tạo bài mới</button>} />
+    <div className="schedule-summary"><div><span className="summary-symbol">✳</span><div><small>ĐANG MỞ</small><strong>{openLessons.length} bài</strong></div></div><div className="summary-copy">Bắt đầu bất cứ lúc nào — không cần chờ đến ngày kiểm tra.</div></div>
+    <div className="schedule-layout"><div className="schedule-main"><div className="schedule-title"><div><span className="eyebrow section-eyebrow">CÓ THỂ BẮT ĐẦU NGAY</span><h3>Bài đang mở</h3></div><span className="count-chip">{openLessons.length} bài</span></div>
+      {openLessons.length ? <div className="schedule-list">{openLessons.map((lesson) => { const subject = subjects.find((item) => item.id === lesson.subjectId); return <div className="schedule-item" key={lesson.id}><div className={`schedule-subject-icon ${subject?.color || 'blue'}`}><IconFor name={subject?.icon || 'flask'} size={20} /></div><div className="schedule-details"><span className="eyebrow">{subject?.title || 'Môn học'} · {lesson.kind}</span><h3>{lesson.title}</h3><p>{lesson.detail}</p></div><span className="open-pill"><i /> ĐANG MỞ</span><button className="outline-button" onClick={() => onStart(lesson)}>Bắt đầu <ArrowRight size={15} /></button></div>; })}</div> : <EmptyNotice text="Hiện chưa có bài nào đang mở. Quản trị viên có thể thêm bài mới." />}
+      {closedLessons.length > 0 && <><div className="schedule-title later-title"><div><span className="eyebrow section-eyebrow">LƯU TRỮ</span><h3>Bài tạm đóng</h3></div></div><div className="schedule-list">{closedLessons.map((lesson) => <div className="schedule-item muted-item" key={lesson.id}><div className="schedule-subject-icon gray"><BookOpen size={20} /></div><div className="schedule-details"><span className="eyebrow">{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Môn học'} · {lesson.kind}</span><h3>{lesson.title}</h3><p>{lesson.detail}</p></div><span className="closed-label">Tạm đóng</span></div>)}</div></>}
+    </div><aside className="schedule-aside"><span className="aside-sticker">✎</span><span className="eyebrow">GÓC GHI CHÚ</span><h3>Nhịp học<br />của riêng bạn.</h3><p>Hãy chia bài lớn thành những phần nhỏ. Mỗi lần hoàn thành một phần, bạn đã tiến gần hơn đến mục tiêu.</p><div className="aside-rule" /><div className="aside-tip"><span>01</span> Bắt đầu từ chủ đề bạn thấy thú vị.</div><div className="aside-tip"><span>02</span> Làm đều, không cần học dồn.</div></aside></div>
+  </>;
+}
+
+function StatsPage({ subjects, progress, completed, overall, onReset }) {
+  return <><PageIntro tag="NHÌN LẠI HÀNH TRÌNH" title={<>Tiến độ học tập<span className="period">.</span></>} body="Theo dõi số câu bạn đã luyện trên thiết bị này." action={<button className="outline-button" onClick={onReset}>Đặt lại tiến độ</button>} />
+    <div className="stats-hero"><div className="stats-circle" style={{ '--progress': `${overall}%` }}><div><strong>{overall}%</strong><span>HOÀN THÀNH</span></div></div><div className="stats-hero-copy"><span className="eyebrow">TỔNG QUAN CỦA BẠN</span><h2>{completed === 0 ? 'Chặng đường mới bắt đầu.' : 'Bạn đang đi đúng hướng.'}</h2><p>{completed === 0 ? 'Mỗi lần bấm “Bắt đầu” từ danh sách bài học & kiểm tra sẽ được ghi nhận tại đây.' : `Bạn đã mở luyện tập ${completed} lần. Cứ duy trì nhịp học nhỏ mỗi ngày nhé.`}</p><span className="stats-local-note"><LockKeyhole size={14} /> Tiến độ chỉ được lưu trên thiết bị hiện tại</span></div><div className="stats-doodle">✦</div></div>
+    <div className="stats-title-row"><div><span className="eyebrow section-eyebrow">THEO TỪNG MÔN</span><h3>Hành trình môn học</h3></div><span className="count-chip">{subjects.length} môn</span></div>
+    <div className="stats-subject-list">{subjects.map((subject) => { const count = Number(progress[subject.id] || 0); const percent = subject.lessons ? Math.round(count / subject.lessons * 100) : 0; return <div className="stats-subject" key={subject.id}><span className={`stats-subject-icon ${subject.color}`}><IconFor name={subject.icon} size={19} /></span><div className="stats-subject-main"><div><strong>{subject.title}</strong><span>{count} / {subject.lessons} câu đã luyện</span></div><div className="progress-track"><i style={{ width: `${percent}%` }} /></div></div><b className="stats-percent">{percent}%</b></div>; })}</div>
+  </>;
+}
+
+function AdminPage({ subjects, lessons, onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson, onToggleSubject, onToggleLesson, onAddSubject, onAddLesson }) {
+  const [tab, setTab] = useState('subjects');
+  return <><PageIntro tag="KHÔNG GIAN QUẢN LÝ" title={<>Bảng quản trị<span className="period">.</span></>} body="Quản lý môn học, liên kết nguồn, trạng thái mở bài và lịch kiểm tra." action={<span className="admin-secure"><ShieldCheck size={15} /> CHỈ QUẢN TRỊ VIÊN</span>} />
+    <div className="admin-callout"><span><Settings2 size={17} /></span><div><b>Dữ liệu đang lưu trên trình duyệt này</b><small>Để đồng bộ quản trị giữa nhiều thiết bị, cần kết nối cơ sở dữ liệu Firebase. Cấu hình xác thực Google có trong README.</small></div></div>
+    <div className="admin-tabs"><button className={tab === 'subjects' ? 'active' : ''} onClick={() => setTab('subjects')}>Môn học <span>{subjects.length}</span></button><button className={tab === 'lessons' ? 'active' : ''} onClick={() => setTab('lessons')}>Bài học & kiểm tra <span>{lessons.length}</span></button></div>
+    {tab === 'subjects' ? <><div className="admin-table-head"><div><span className="eyebrow section-eyebrow">DANH SÁCH LIÊN KẾT</span><h3>Các môn học</h3></div><button className="primary-button" onClick={onAddSubject}><Plus size={16} /> Thêm môn học</button></div><div className="admin-list">{subjects.map((subject) => <div className="admin-row" key={subject.id}><span className={`admin-row-icon ${subject.color}`}><IconFor name={subject.icon} size={19} /></span><div className="admin-row-main"><strong>{subject.title}</strong><small>{subject.source || subject.url}</small></div><span className="admin-count">{subject.lessons} câu</span><button className={`switch ${subject.open ? 'on' : ''}`} onClick={() => onToggleSubject(subject)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditSubject(subject)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveSubject(subject)} title="Xóa"><Trash2 size={15} /></button></div>)}</div></> : <><div className="admin-table-head"><div><span className="eyebrow section-eyebrow">BÀI ĐANG HIỂN THỊ</span><h3>Lịch bài học & kiểm tra</h3></div><button className="primary-button" onClick={onAddLesson}><Plus size={16} /> Tạo bài mới</button></div><div className="admin-list">{lessons.map((lesson) => <div className="admin-row" key={lesson.id}><span className={`admin-row-icon ${subjects.find((item) => item.id === lesson.subjectId)?.color || 'blue'}`}><CalendarDays size={18} /></span><div className="admin-row-main"><strong>{lesson.title}</strong><small>{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Chưa chọn môn'} · {lesson.kind}</small></div><span className={`status-label ${lesson.open ? 'active' : ''}`}>{lesson.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span><button className={`switch ${lesson.open ? 'on' : ''}`} onClick={() => onToggleLesson(lesson)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditLesson(lesson)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveLesson(lesson)} title="Xóa"><Trash2 size={15} /></button></div>)}</div></>}
+    <div className="admin-bottom-note"><LockKeyhole size={15} /> Bản demo lưu dữ liệu trong localStorage. Xác thực Firebase giúp nhận diện tài khoản; không tự đồng bộ nội dung quản trị giữa các trình duyệt.</div>
+  </>;
+}
+
+function PageIntro({ tag, title, body, action }) { return <div className="page-intro"><div><span className="eyebrow section-eyebrow">{tag}</span><h1>{title}</h1><p>{body}</p></div>{action && <div className="intro-action">{action}</div>}</div>; }
+function AdminLockPage({ onHome, onLogin }) { return <div className="admin-lock-page"><div className="admin-lock-mark"><ShieldCheck size={25} /></div><span className="eyebrow">KHU VỰC RIÊNG</span><h1>Trang quản trị</h1><p>Đăng nhập bằng tài khoản quản trị để tiếp tục. Trang này không xuất hiện trong menu học tập.</p><button className="primary-button" onClick={onLogin}>Đăng nhập quản trị <ArrowRight size={15} /></button><button className="text-link" onClick={onHome}>Quay về trang học <ArrowRight size={14} /></button></div>; }
+function EmptyNotice({ text }) { return <div className="empty-notice"><span>✳</span><p>{text}</p></div>; }
+
+function LoginModal({ onClose, onGoogle, onPreview, preview, error }) {
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="login-modal modal-card"><button className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button><div className="login-mark"><BookOpen size={24} /></div><span className="eyebrow">CHÀO MỪNG BẠN TRỞ LẠI</span><h2>Mở trang học<br /><em>theo cách của bạn.</em></h2><p>Đăng nhập Google để tiếp tục với tài khoản của bạn.</p><button className="google-button" onClick={onGoogle}><span className="google-g">G</span> Tiếp tục với Google <ArrowRight size={16} /></button>{preview && <><div className="login-separator"><span />hoặc<span /></div><button className="preview-login" onClick={onPreview}>Dùng bản xem trước quản trị <ArrowRight size={15} /></button></>}{error && <div className="auth-error"><CircleHelp size={16} /><span>{error}</span></div>}<div className="login-foot"><LockKeyhole size={13} /> Đăng nhập thật yêu cầu cấu hình Firebase của bạn.</div></div></div>;
+}
+
+function SubjectModal({ subject, onClose, onSave }) {
+  const [form, setForm] = useState(() => ({ title: subject?.title || '', subtitle: subject?.subtitle || '', description: subject?.description || '', url: subject?.url || '', lessons: subject?.lessons || 0, chapters: subject?.chapters || '', label: subject?.label || 'MÔN HỌC', open: subject?.open ?? true }));
+  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  function submit(event) { event.preventDefault(); if (!form.url.startsWith('https://')) return; onSave({ ...form, lessons: Number(form.lessons), color: subject?.color || 'blue', icon: subject?.icon || 'flask' }); }
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><form className="form-modal modal-card" onSubmit={submit}><div className="modal-heading"><div><span className="eyebrow">THƯ VIỆN MÔN HỌC</span><h2>{subject ? 'Chỉnh sửa môn học' : 'Thêm môn học'}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button></div><label>Tên môn học<input required value={form.title} onChange={(e) => update('title', e.target.value)} placeholder="Ví dụ: Sinh học" /></label><label>Tên hiển thị / lớp<input value={form.subtitle} onChange={(e) => update('subtitle', e.target.value)} placeholder="Sinh học 11 · Học kỳ I" /></label><label>Mô tả ngắn<textarea value={form.description} onChange={(e) => update('description', e.target.value)} placeholder="Nội dung ôn tập..." rows="2" /></label><label>Liên kết trang ôn tập<input type="url" required value={form.url} onChange={(e) => update('url', e.target.value)} placeholder="https://..." /></label><div className="form-row"><label>Số câu hỏi<input type="number" min="0" value={form.lessons} onChange={(e) => update('lessons', e.target.value)} /></label><label>Số chủ đề<input value={form.chapters} onChange={(e) => update('chapters', e.target.value)} placeholder="5 chuyên đề" /></label></div><label className="form-check"><input type="checkbox" checked={form.open} onChange={(e) => update('open', e.target.checked)} /> Cho phép học sinh truy cập môn này</label><div className="form-actions"><button type="button" className="cancel-button" onClick={onClose}>Hủy</button><button type="submit" className="primary-button">{subject ? 'Lưu thay đổi' : 'Thêm môn học'} <ArrowRight size={15} /></button></div></form></div>;
+}
+
+function LessonModal({ lesson, subjects, onClose, onSave }) {
+  const [form, setForm] = useState(() => ({ title: lesson?.title || '', subjectId: lesson?.subjectId || subjects[0]?.id || '', detail: lesson?.detail || '', kind: lesson?.kind || 'Bài kiểm tra', open: lesson?.open ?? true }));
+  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><form className="form-modal modal-card" onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-heading"><div><span className="eyebrow">LỊCH ÔN TẬP</span><h2>{lesson ? 'Chỉnh sửa bài' : 'Tạo bài học / kiểm tra'}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button></div><label>Tên bài học<input required value={form.title} onChange={(e) => update('title', e.target.value)} placeholder="Tên bài hoặc bài kiểm tra" /></label><label>Môn học<select value={form.subjectId} onChange={(e) => update('subjectId', e.target.value)}>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.title}</option>)}</select></label><label>Mô tả / số câu<input value={form.detail} onChange={(e) => update('detail', e.target.value)} placeholder="Ví dụ: Chương 1 · 20 câu" /></label><label>Loại bài<select value={form.kind} onChange={(e) => update('kind', e.target.value)}><option>Bài học</option><option>Luyện tập</option><option>Bài kiểm tra</option></select></label><label className="form-check"><input type="checkbox" checked={form.open} onChange={(e) => update('open', e.target.checked)} /> Mở bài ngay sau khi lưu</label><div className="form-actions"><button type="button" className="cancel-button" onClick={onClose}>Hủy</button><button type="submit" className="primary-button">{lesson ? 'Lưu thay đổi' : 'Tạo bài'} <ArrowRight size={15} /></button></div></form></div>;
+}
+
+export default App;
