@@ -44,11 +44,27 @@ Khởi động lại Vite sau khi thay đổi biến môi trường. Không đư
 
 Khi triển khai bằng GitHub Actions, thêm các biến `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` và `VITE_ADMIN_EMAIL` trong **Settings → Secrets and variables → Actions → Variables** của repository. Workflow Pages sẽ dùng các biến này khi build. Sau lần deploy đầu tiên, bật GitHub Pages dùng GitHub Actions trong phần **Settings → Pages**.
 
+## Đồng bộ quản trị realtime qua Firestore
+
+Khi Firebase được cấu hình, ứng dụng lắng nghe tài liệu `siteConfig/content` bằng Firestore `onSnapshot`. Lưu/chỉnh sửa môn học, bài hoặc trạng thái mở/khóa sẽ đẩy lên Firestore; các trang đang mở của mọi người nhận thay đổi ngay mà không tải lại. Nếu Firestore chưa cấu hình, ứng dụng vẫn chạy ở chế độ localStorage và chỉ đồng bộ các tab trên cùng trình duyệt. Trạng thái đồng bộ trong trang quản trị cho biết chế độ đang hoạt động.
+
+1. Tạo Firestore Database trong cùng Firebase project đã dùng cho Google Authentication.
+2. Trong `firestore.rules`, thay email mẫu `admin@example.com` bằng chính email quản trị đã khai báo ở `VITE_ADMIN_EMAIL`.
+3. Đăng nhập Firebase CLI và triển khai quy tắc:
+
+```bash
+npx firebase-tools deploy --only firestore:rules --project <FIREBASE_PROJECT_ID>
+```
+
+4. Đảm bảo GitHub Actions có các biến Firebase web hiện dùng (`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`) và `VITE_ADMIN_EMAIL`. Không gửi giá trị cấu hình hay thông tin đăng nhập vào chat. Tài khoản quản trị phải đăng nhập Google bằng đúng email đã cho phép và email đã xác minh.
+
+Quy tắc mẫu chỉ cho phép đọc tài liệu cài đặt công khai và giới hạn ghi vào tài khoản quản trị xác minh. Nếu trang quản trị báo lỗi đồng bộ, hãy kiểm tra Firebase project, đăng nhập, email trong Rules và trạng thái deploy Rules. Dữ liệu Firestore này chỉ gồm metadata môn/bài và trạng thái mở; **không chứa question bank**.
+
 ## Dữ liệu và giới hạn bảo mật
 
-- Danh sách môn học, bài học/kiểm tra và số lượt bắt đầu bài đang được lưu trong `localStorage` của trình duyệt hiện tại. Bản hiện tại chưa đồng bộ dữ liệu qua người dùng hoặc thiết bị.
-- Firebase Authentication ở đây dùng để đăng nhập Google; không có backend/Firestore để đồng bộ nội dung quản trị.
-- Quyền quản trị phía giao diện được so sánh với `VITE_ADMIN_EMAIL`, nhưng đây chỉ là cổng giao diện phía client, **không phải ranh giới bảo mật**. Không dùng bản này để lưu thông tin nhạy cảm hoặc cấp quyền quản trị an toàn cho dữ liệu thật. Trước khi phát hành công khai với nội dung quản trị dùng chung, cần kiểm tra quyền bằng backend hoặc Firebase Security Rules (custom claims), và lưu dữ liệu trong Firestore có quy tắc phù hợp.
+- `localStorage` là bộ nhớ cục bộ/dự phòng và đồng bộ tức thì giữa các tab trên cùng trình duyệt. Khi Firestore được cấu hình, dữ liệu môn học và bài học dùng Firestore làm nguồn chung và tự cập nhật trên các thiết bị; tiến độ cá nhân vẫn chỉ lưu cục bộ.
+- Firebase Authentication dùng cho đăng nhập Google. Khi đã cấu hình Firestore và triển khai `firestore.rules`, metadata quản trị được đồng bộ realtime trên toàn thiết bị; nếu cấu hình chưa hoàn tất, ứng dụng tự dùng localStorage trên thiết bị.
+- Cổng quản trị trên giao diện được so sánh với `VITE_ADMIN_EMAIL` và có thể bị bỏ qua phía client. Nếu dùng Firestore, **Firestore Rules mới là ranh giới quyền ghi**; giữ quy tắc chỉ cho email quản trị đã xác minh.
 - Đáp án, lời giải và tiến độ luyện câu được chạy ngay trong giao diện tích hợp. Tiến độ hiện vẫn lưu trong phiên trình duyệt/localStorage, chưa đồng bộ giữa thiết bị; số liệu từng trang gốc không tự hợp nhất vào tiến độ mới.
 - **Không thể giấu hoặc bảo vệ nội dung câu hỏi bằng mã hóa phía trình duyệt.** `questionBank.json` và mã ứng dụng được gửi tới thiết bị người học; mã hóa/obfuscate trong bundle chỉ làm khó việc đọc chứ không ngăn tải hoặc giải mã. Website GitHub Pages cũng không thể chặn người dùng xem mã nguồn, lưu trang hay sao chép tài nguyên đã được tải về.
-- Trạng thái `open` hiện là điều khiển giao diện lưu riêng trong `localStorage`, không phải quyền truy cập dùng chung hoặc kiểm soát truy cập an toàn. Muốn khóa thật và chỉ trả câu hỏi cho người được phép, cần đưa dữ liệu câu hỏi khỏi bundle công khai, lưu ở backend (ví dụ Firestore với Security Rules/custom claims hoặc API riêng), xác minh quyền ở máy chủ trên mỗi lần đọc, và chỉ phát khóa/đáp án sau khi máy chủ cho phép. Không nhúng khóa bí mật vào JavaScript.
+- Trạng thái `open` được đồng bộ cùng metadata nhưng vẫn chỉ khóa giao diện: question bank đang đóng gói công khai trong ứng dụng. Muốn bảo vệ câu hỏi thật, cần chuyển câu hỏi/đáp án khỏi bundle, lưu ở backend và chỉ trả nội dung sau khi máy chủ xác minh quyền trên mỗi lần đọc. Không nhúng khóa bí mật vào JavaScript.

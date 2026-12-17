@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isVerifiedAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'admin@example.com';
+    }
+
+    function validContentDocument() {
+      return request.resource.data.keys().hasOnly(['subjects', 'lessons', 'updatedAt'])
+        && request.resource.data.subjects is list
+        && request.resource.data.subjects.size() <= 100
+        && request.resource.data.lessons is list
+        && request.resource.data.lessons.size() <= 500
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /siteConfig/content {
+      // Only public page metadata is stored here. Question/answer data is not protected by this document.
+      allow read: if true;
+      allow create, update: if isVerifiedAdmin() && validContentDocument();
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
