@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, ListChecks, Shuffle, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, ListChecks, LockKeyhole, Shuffle, Sparkles } from 'lucide-react';
 import katex from 'katex';
 import 'katex/contrib/mhchem';
 import 'katex/dist/katex.min.css';
@@ -40,22 +40,26 @@ function QuestionFigure({ figure }) {
   return <PhysicsFigure visual={figure.id} />;
 }
 
-export default function PracticePage({ initialSubject = 'biology', initialType = 'all', onExit, onSubjectChange }) {
-  const [subject, setSubject] = useState(initialSubject);
+export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'chemistry'], onExit, onSubjectChange }) {
+  const availableSubjects = useMemo(() => [...new Set(allowedSubjects.filter((id) => Object.hasOwn(subjectMeta, id)))], [allowedSubjects]);
+  const [subject, setSubject] = useState(() => availableSubjects.includes(initialSubject) ? initialSubject : availableSubjects[0] || '');
   const [kind, setKind] = useState(initialType);
   const [topic, setTopic] = useState('all');
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState({});
   const [tfDraft, setTfDraft] = useState({});
   const [shortDraft, setShortDraft] = useState('');
-  const meta = subjectMeta[subject];
-  const subjectQuestions = bank.questions.filter(q => q.subject === subject);
+  const meta = subjectMeta[subject] || { name: 'Không có môn đang mở', color: 'gray', url: '#' };
+  const subjectQuestions = availableSubjects.includes(subject) ? bank.questions.filter(q => q.subject === subject) : [];
   const topicNames = [...new Set(subjectQuestions.map(q => q.topic))];
   const filtered = useMemo(() => subjectQuestions.filter(q => (kind === 'all' || q.type === kind) && (topic === 'all' || q.topic === topic)), [subject, kind, topic]);
   const answered = filtered.filter(q => answers[q.id]?.checked || answers[q.id]?.selfRated).length;
   const countByType = Object.fromEntries(['mcq','truefalse','short'].map(t => [t,subjectQuestions.filter(q=>q.type===t).length]));
 
-  function switchSubject(value) { setSubject(value); onSubjectChange?.(value); setTopic('all'); setIndex(0); setCustomOrder(null); setShortDraft(''); }
+  function switchSubject(value) {
+    if (!availableSubjects.includes(value)) return;
+    setSubject(value); onSubjectChange?.(value); setTopic('all'); setIndex(0); setCustomOrder(null); setShortDraft('');
+  }
   function setAnswer(id, value) { setAnswers(prev => ({ ...prev, [id]: { ...prev[id], ...value } })); }
   function goToQuestion(next) { setIndex(Math.max(0, Math.min(next, filtered.length - 1))); setShortDraft(''); }
   function chooseMcq(optionIndex) { setAnswer(item.id, { checked:true, selected:optionIndex, correct:optionIndex===item.answer }); }
@@ -68,6 +72,15 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     setCustomOrder(reordered.map(q=>q.id)); setIndex(0);
   }
   const [customOrder,setCustomOrder]=useState(null);
+  useEffect(() => {
+    if (availableSubjects.includes(subject)) return;
+    const next = availableSubjects[0] || '';
+    setSubject(next);
+    setTopic('all');
+    setIndex(0);
+    setCustomOrder(null);
+    if (next) onSubjectChange?.(next);
+  }, [availableSubjects, subject, onSubjectChange]);
   const ordered = customOrder ? customOrder.map(id=>filtered.find(q=>q.id===id)).filter(Boolean) : filtered;
   const item = ordered[index];
   const itemResponse = item ? answers[item.id] : null;
@@ -75,7 +88,8 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   return <section className="practice-page">
     <div className="practice-topline"><button className="back-to-home" onClick={onExit}><ArrowLeft size={15}/> Về tổng quan</button><span className="eyebrow">KHO CÂU HỎI TÍCH HỢP · 266 CÂU</span></div>
     <div className="practice-heading"><div><span className="eyebrow section-eyebrow">ÔN TẬP TRONG MỘT KHÔNG GIAN</span><h1>Luyện tập<span className="period">.</span></h1><p>Toàn bộ câu hỏi và lời giải từ ba môn học đã được gom tại đây.</p></div><a className="source-link" href={meta.url} target="_blank" rel="noreferrer">Trang nguồn <ExternalLink size={14}/></a></div>
-    <div className="practice-controls"><label className="practice-select"><span>MÔN HỌC</span><select value={subject} onChange={e=>switchSubject(e.target.value)}><option value="biology">Sinh học 11 · 136 câu</option><option value="physics">Vật lý 11 · 40 câu</option><option value="chemistry">Hóa học 11 · 90 câu</option></select><ChevronDown size={15}/></label><label className="practice-select topic-select"><span>CHUYÊN ĐỀ</span><select value={topic} onChange={e=>{setTopic(e.target.value);setIndex(0);setCustomOrder(null)}}><option value="all">Tất cả chuyên đề</option>{topicNames.map(t=><option key={t} value={t}>{t}</option>)}</select><ChevronDown size={15}/></label><button className="shuffle-button" onClick={randomize}><Shuffle size={15}/> Xáo trộn</button></div>
+    {availableSubjects.length === 0 ? <div className="practice-locked"><span><LockKeyhole size={24}/></span><h2>Kho câu hỏi đang khóa</h2><p>Hiện chưa có môn học nào được mở. Quay lại sau hoặc liên hệ quản trị viên.</p><button className="check-answer-button" onClick={onExit}><ArrowLeft size={15}/> Về tổng quan</button></div> : <>
+    <div className="practice-controls"><label className="practice-select"><span>MÔN HỌC</span><select value={subject} onChange={e=>switchSubject(e.target.value)}><option value="biology" disabled={!availableSubjects.includes('biology')}>Sinh học 11 · {availableSubjects.includes('biology') ? '136 câu' : 'Đang khóa'}</option><option value="physics" disabled={!availableSubjects.includes('physics')}>Vật lý 11 · {availableSubjects.includes('physics') ? '40 câu' : 'Đang khóa'}</option><option value="chemistry" disabled={!availableSubjects.includes('chemistry')}>Hóa học 11 · {availableSubjects.includes('chemistry') ? '90 câu' : 'Đang khóa'}</option></select><ChevronDown size={15}/></label><label className="practice-select topic-select"><span>CHUYÊN ĐỀ</span><select value={topic} onChange={e=>{setTopic(e.target.value);setIndex(0);setCustomOrder(null)}}><option value="all">Tất cả chuyên đề</option>{topicNames.map(t=><option key={t} value={t}>{t}</option>)}</select><ChevronDown size={15}/></label><button className="shuffle-button" onClick={randomize}><Shuffle size={15}/> Xáo trộn</button></div>
     <div className="practice-types">{['all','mcq','truefalse','short'].map(t=><button key={t} className={kind===t?'active':''} onClick={()=>{setKind(t);setIndex(0);setCustomOrder(null)}}>{typeNames[t]}<span>{t==='all'?subjectQuestions.length:countByType[t]}</span></button>)}</div>
     <div className="practice-progress"><div><span>{meta.name} · {kind==='all'?'Hỗn hợp':typeNames[kind]}</span><b>{filtered.length ? `Câu ${index+1} / ${filtered.length}` : '0 câu'}</b></div><div className="progress-track"><i style={{width:`${filtered.length?((index+1)/filtered.length)*100:0}%`}}/></div></div>
     {!item ? <div className="practice-empty"><ListChecks size={27}/><h3>Không tìm thấy câu hỏi</h3><p>Đổi môn học, loại câu hỏi hoặc chuyên đề để tiếp tục.</p></div> : <div className="practice-workspace">
@@ -97,5 +111,6 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
       </article>
     </div>}
     <div className="practice-origin"><Filter size={14}/> Câu hỏi, đáp án và lời giải được đóng gói từ ba bộ ôn tập gốc; tiến độ luyện tập lưu trên thiết bị này.</div>
+    </>}
   </section>;
 }
