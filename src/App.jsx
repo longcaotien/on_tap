@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check,
   ChevronRight, CircleHelp, Clock3, FlaskConical, GraduationCap,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
+const PracticePage = lazy(() => import('./Practice.jsx'));
 
 const subjectDefaults = [
   { id: 'bio', title: 'Sinh học', subtitle: 'Sinh học 11 · BioMaster', color: 'sage', icon: 'leaf', label: 'BIOLOGY', chapters: '5 chuyên đề', lessons: 136, description: 'Quang hợp, hô hấp, tiêu hóa và hệ tuần hoàn.', url: 'https://longcaotien.github.io/on_tap_sinh_hoc/', open: true, source: 'longcaotien/on_tap_sinh_hoc' },
@@ -60,6 +61,8 @@ function App() {
   const [lessons, setLessons] = useState(() => readStore(LESSONS_KEY, seedLessons));
   const [progress, setProgress] = useState(() => readStore(PROGRESS_KEY, {}));
   const [page, setPage] = useState(() => window.location.pathname.endsWith('/admin.html') ? 'admin' : 'home');
+  const [practiceSubject, setPracticeSubject] = useState('biology');
+  const [practiceType, setPracticeType] = useState('all');
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Tất cả');
   const [modal, setModal] = useState('');
@@ -113,6 +116,12 @@ function App() {
     if (window.location.pathname !== destination) window.history.pushState({}, '', destination);
     setPage(nextPage); setMobileNav(false); window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+  function openPractice(subjectId = 'biology', type = 'all') {
+    const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
+    setPracticeSubject(bankSubjectId);
+    setPracticeType(type);
+    goTo('practice');
+  }
   async function googleLogin() {
     if (!auth) { setAuthError('Chưa có cấu hình Firebase. Hãy thêm các biến VITE_FIREBASE_* theo README để bật đăng nhập Google.'); return; }
     try { await signInWithPopup(auth, new GoogleAuthProvider()); setModal(''); setToast('Đăng nhập thành công'); }
@@ -141,13 +150,13 @@ function App() {
   }
   function startLesson(lesson) {
     const subject = subjects.find((item) => item.id === lesson.subjectId);
-    if (!subject?.url) { setToast('Bài này chưa có liên kết nguồn'); return; }
-    window.open(subject.url, '_blank', 'noopener,noreferrer');
+    if (!subject) { setToast('Không tìm thấy môn học của bài này'); return; }
     setProgress((current) => ({ ...current, [subject.id]: Math.min(Number(subject.lessons || 0), Number(current[subject.id] || 0) + 1) }));
+    openPractice(subject.id);
   }
   function resetProgress() { if (window.confirm('Đặt lại tiến độ trên thiết bị này?')) { setProgress({}); setToast('Đã đặt lại tiến độ'); } }
 
-  const currentPageTitle = ({ home: 'Tổng quan', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
+  const currentPageTitle = ({ home: 'Tổng quan', practice: 'Luyện tập', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
       <button className="brand" onClick={() => goTo('home')} aria-label="Về trang chủ">
@@ -158,6 +167,7 @@ function App() {
       <div className="sidebar-label">KHÔNG GIAN HỌC</div>
       <nav className="main-nav">
         <NavButton icon={<LayoutDashboard />} label="Tổng quan" selected={page === 'home'} onClick={() => goTo('home')} />
+        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={() => openPractice(practiceSubject)} count={266} />
         <NavButton icon={<BookOpen />} label="Môn học" selected={page === 'subjects'} onClick={() => goTo('subjects')} count={subjects.length} />
         <NavButton icon={<CalendarDays />} label="Lịch kiểm tra" selected={page === 'schedule'} onClick={() => goTo('schedule')} />
         <NavButton icon={<Activity />} label="Tiến độ học" selected={page === 'stats'} onClick={() => goTo('stats')} />
@@ -185,13 +195,14 @@ function App() {
         </div>
       </header>
       <div className="page-content">
-        {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => window.open(subject.url, '_blank', 'noopener,noreferrer')} admin={admin} onAdd={() => { if (!admin) return openAdmin(); setEditing(null); setModal('subject'); }} />}
-        {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { if (!admin) return openAdmin(); setEditing(null); setModal('lesson'); }} admin={admin} />}
+        {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage initialSubject={practiceSubject} initialType={practiceType} onSubjectChange={setPracticeSubject} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
+        {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
         {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
       </div>
-      <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Ba trang ôn tập liên kết trực tiếp, mở trong thẻ mới.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
+      <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 266 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
     {modal === 'login' && <LoginModal onClose={() => setModal('')} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} />}
     {modal === 'subject' && <SubjectModal subject={editing} onClose={() => { setModal(''); setEditing(null); }} onSave={saveSubject} />}
@@ -204,7 +215,7 @@ function NavButton({ icon, label, selected, onClick, count }) {
   return <button className={`nav-item ${selected ? 'selected' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{count !== undefined && <small>{count}</small>}</button>;
 }
 
-function Dashboard({ subjects, lessons, progress, overall, completed, onPage, onStart, onSetFilter, onQuery }) {
+function Dashboard({ subjects, lessons, progress, overall, completed, onPage, onStart, onOpenSubject, onSetFilter, onQuery }) {
   const hour = new Date().getHours();
   const greeting = hour < 11 ? 'Chào buổi sáng' : hour < 17 ? 'Chào buổi chiều' : 'Chào buổi tối';
   const day = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
@@ -226,7 +237,7 @@ function Dashboard({ subjects, lessons, progress, overall, completed, onPage, on
     </section>
     <section className="section-block open-section">
       <div className="section-heading"><div><span className="eyebrow section-eyebrow">LỐI VÀO NHANH</span><h2>Bài đang mở <span className="tiny-star">✳</span></h2><p>Tiếp tục ôn tập từ những nơi bạn đang học.</p></div><button className="text-link" onClick={() => onPage('subjects')}>Tất cả môn học <ArrowRight size={15} /></button></div>
-      <div className="subject-grid">{subjects.map((subject, index) => <SubjectCard key={subject.id} subject={subject} progress={progress[subject.id] || 0} index={index} onClick={() => window.open(subject.url, '_blank', 'noopener,noreferrer')} />)}</div>
+      <div className="subject-grid">{subjects.map((subject, index) => <SubjectCard key={subject.id} subject={subject} progress={progress[subject.id] || 0} index={index} onClick={() => onOpenSubject(subject)} />)}</div>
     </section>
     <section className="lower-grid">
       <div className="activity-panel panel-card"><div className="panel-heading"><div><span className="eyebrow section-eyebrow">BẮT NHỊP HỌC TẬP</span><h3>Bài học & kiểm tra</h3></div><button className="icon-soft" onClick={() => onPage('schedule')} aria-label="Mở lịch"><ArrowRight size={17} /></button></div>
@@ -235,7 +246,7 @@ function Dashboard({ subjects, lessons, progress, overall, completed, onPage, on
       </div>
       <div className="focus-card"><div className="focus-scribble">✳</div><span className="eyebrow">MẸO NHỎ HÔM NAY</span><h3>Học theo phiên<br />ngắn thôi nhé.</h3><p>25 phút tập trung, 5 phút nghỉ. Một nhịp nhỏ cũng tạo nên khác biệt lớn.</p><div className="focus-bottom"><span><Clock3 size={14} /> 25 phút</span><span className="focus-illustration">✎</span></div><div className="focus-stamp">NHẸ NHÀNG<br />MỖI NGÀY</div></div>
     </section>
-    <div className="integration-note"><span className="integration-icon"><Link2 size={17} /></span><span><b>Ba trang học, một điểm đến.</b> Mỗi môn sẽ mở nội dung gốc trong thẻ mới — tiến độ bài tập vẫn được lưu tại trang học tương ứng.</span><button onClick={() => onPage('subjects')}>Tìm hiểu <ArrowRight size={14} /></button></div>
+    <div className="integration-note"><span className="integration-icon"><Link2 size={17} /></span><span><b>Ba môn học, một kho câu hỏi.</b> Câu hỏi, đáp án và lời giải đã được tích hợp trực tiếp trong khu vực Luyện tập.</span><button onClick={() => onPage('subjects')}>Tìm hiểu <ArrowRight size={14} /></button></div>
   </>;
 }
 

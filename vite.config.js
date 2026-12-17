@@ -16,6 +16,11 @@ export default defineConfig({
         main: resolve(root, 'index.html'),
         admin: resolve(root, 'admin.html'),
       },
+      output: {
+        manualChunks(id) {
+          if (id.includes('/node_modules/katex/')) return 'math-renderer';
+        },
+      },
     },
   },
 });

@@ -1,6 +1,6 @@
 # Góc Ôn Tập
 
-Bảng điều khiển tiếng Việt để truy cập nhanh các trang ôn tập Sinh học 11, Vật lý 11 và Hóa học 11. Giao diện lấy cảm hứng từ nét vẽ tay, giấy màu và bảng màu truyện tranh; nội dung câu hỏi tiếp tục được cung cấp bởi các trang gốc.
+Không gian ôn tập tiếng Việt tích hợp dữ liệu và bài làm của Sinh học 11, Vật lý 11 và Hóa học 11 vào cùng một giao diện. Câu hỏi, đáp án, giải thích và hình minh họa được đóng gói trực tiếp trong ứng dụng; không cần rời sang ba trang cũ để làm bài. Giao diện lấy cảm hứng từ nét vẽ tay, giấy màu và bảng màu truyện tranh.
 
 ## Chạy trên máy
 
@@ -17,7 +17,9 @@ Mở URL Vite hiển thị trong terminal. Tạo bản dựng kiểm tra bằng 
 - Vật lý 11 · Sóng & Ánh sáng: <https://longcaotien.github.io/on_tn_ly/> (40 câu)
 - Hóa học 11 · Học kỳ I: <https://longcaotien.github.io/on_tap_hh/> (80 câu trắc nghiệm và 10 câu đúng/sai)
 
-Các liên kết được mở trong thẻ mới. Bài học/kiểm tra được cấu hình trong bảng quản trị là các mục điều hướng tới trang ôn tập của môn tương ứng; nội dung kiểm tra vẫn nằm ở ứng dụng nguồn.
+Trang **Luyện tập** chứa 266 câu: 203 trắc nghiệm, 41 câu đúng/sai và 22 câu trả lời ngắn. Có bộ lọc môn/chuyên đề/loại câu, chấm đáp án và lời giải ngay trong ứng dụng. Liên kết tới các trang nguồn chỉ để tham khảo hoặc đối chiếu; hoạt động làm bài mặc định diễn ra ngay tại đây.
+
+Dữ liệu đóng gói ở `src/data/questionBank.json`, ảnh Sinh học ở `public/images/biology/`; hình SVG cho Hóa học và Vật lý nằm trong `src/integrated/`. Kiểm tra số lượng và cấu trúc dữ liệu bằng `npm run test:data`.
 
 ## Trang quản trị riêng
 
@@ -47,4 +49,4 @@ Khi triển khai bằng GitHub Actions, thêm các biến `VITE_FIREBASE_API_KEY
 - Danh sách môn học, bài học/kiểm tra và số lượt bắt đầu bài đang được lưu trong `localStorage` của trình duyệt hiện tại. Bản hiện tại chưa đồng bộ dữ liệu qua người dùng hoặc thiết bị.
 - Firebase Authentication ở đây dùng để đăng nhập Google; không có backend/Firestore để đồng bộ nội dung quản trị.
 - Quyền quản trị phía giao diện được so sánh với `VITE_ADMIN_EMAIL`, nhưng đây chỉ là cổng giao diện phía client, **không phải ranh giới bảo mật**. Không dùng bản này để lưu thông tin nhạy cảm hoặc cấp quyền quản trị an toàn cho dữ liệu thật. Trước khi phát hành công khai với nội dung quản trị dùng chung, cần kiểm tra quyền bằng backend hoặc Firebase Security Rules (custom claims), và lưu dữ liệu trong Firestore có quy tắc phù hợp.
-- Tiến độ trên bảng điều khiển là số lần bắt đầu bài từ danh sách “Bài học & kiểm tra”; tiến độ câu hỏi chi tiết vẫn được từng trang môn học lưu riêng.
+- Đáp án, lời giải và tiến độ luyện câu được chạy ngay trong giao diện tích hợp. Tiến độ hiện vẫn lưu trong phiên trình duyệt/localStorage, chưa đồng bộ giữa thiết bị; số liệu từng trang gốc không tự hợp nhất vào tiến độ mới.
