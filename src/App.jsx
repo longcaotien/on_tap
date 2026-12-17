@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check,
   ChevronRight, CircleHelp, Clock3, FlaskConical, GraduationCap,
@@ -27,6 +27,32 @@ const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@example.com').to
 function readStore(key, fallback) {
   try { const value = JSON.parse(localStorage.getItem(key)); return value ?? fallback; } catch { return fallback; }
 }
+function useSyncedLocalState(key, fallback) {
+  const [value, setValue] = useState(() => readStore(key, fallback));
+
+  useEffect(() => {
+    function syncFromOtherTab(event) {
+      if (event.key !== key) return;
+      let next = fallback;
+      try { next = event.newValue === null ? fallback : JSON.parse(event.newValue); } catch { return; }
+      setValue((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
+    }
+    window.addEventListener('storage', syncFromOtherTab);
+    return () => window.removeEventListener('storage', syncFromOtherTab);
+  }, [key]);
+
+  useEffect(() => {
+    try {
+      const serialized = JSON.stringify(value);
+      if (localStorage.getItem(key) !== serialized) localStorage.setItem(key, serialized);
+    } catch (error) {
+      console.warn(`Could not persist ${key}`, error);
+    }
+  }, [key, value]);
+
+  return [value, setValue];
+}
+function contentSignature(subjects, lessons) { return JSON.stringify({ subjects, lessons }); }
 function IconFor({ name, size = 22, ...props }) {
   const common = { size, strokeWidth: 1.8, ...props };
   if (name === 'leaf') return <Leaf {...common} />;
@@ -35,6 +61,8 @@ function IconFor({ name, size = 22, ...props }) {
 }
 function useFirebaseAuth() {
   const [auth, setAuth] = useState(null);
+  const [db, setDb] = useState(null);
+  const [firestoreApi, setFirestoreApi] = useState(null);
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -50,16 +78,20 @@ function useFirebaseAuth() {
       const app = getApps().length ? getApps()[0] : initializeApp(config);
       const firebaseAuth = getAuth(app);
       setAuth(firebaseAuth);
+      import('@firebase/firestore').then((firestore) => {
+        setDb(firestore.getFirestore(app));
+        setFirestoreApi(firestore);
+      }).catch((error) => { console.error('Firestore SDK failed to load', error); });
       return onAuthStateChanged(firebaseAuth, (currentUser) => { setUser(currentUser); setReady(true); });
     } catch (error) { console.error('Firebase init failed', error); setReady(true); }
   }, []);
-  return { auth, user, setUser, ready };
+  return { auth, db, firestoreApi, user, setUser, ready };
 }
 
 function App() {
-  const [subjects, setSubjects] = useState(() => readStore(SUBJECTS_KEY, subjectDefaults));
-  const [lessons, setLessons] = useState(() => readStore(LESSONS_KEY, seedLessons));
-  const [progress, setProgress] = useState(() => readStore(PROGRESS_KEY, {}));
+  const [subjects, setSubjects] = useSyncedLocalState(SUBJECTS_KEY, subjectDefaults);
+  const [lessons, setLessons] = useSyncedLocalState(LESSONS_KEY, seedLessons);
+  const [progress, setProgress] = useSyncedLocalState(PROGRESS_KEY, {});
   const [page, setPage] = useState(() => window.location.pathname.endsWith('/admin.html') ? 'admin' : 'home');
   const [practiceSubject, setPracticeSubject] = useState('biology');
   const [practiceType, setPracticeType] = useState('all');
@@ -70,12 +102,95 @@ function App() {
   const [editing, setEditing] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [authError, setAuthError] = useState('');
-  const { auth, user, setUser, ready: authReady } = useFirebaseAuth();
+  const [syncStatus, setSyncStatus] = useState('connecting');
+  const [remoteReady, setRemoteReady] = useState(false);
+  const latestContent = useRef({ subjects, lessons });
+  const remoteSignature = useRef(null);
+  const remoteListening = useRef(false);
+  const writeSequence = useRef(0);
+  const { auth, db, firestoreApi, user, setUser, ready: authReady } = useFirebaseAuth();
   const admin = user?.email?.toLowerCase() === ADMIN_EMAIL || user?.email === 'preview@ontap.local';
+  const firestoreAdmin = user?.email?.toLowerCase() === ADMIN_EMAIL && user?.emailVerified === true;
 
-  useEffect(() => { localStorage.setItem(SUBJECTS_KEY, JSON.stringify(subjects)); }, [subjects]);
-  useEffect(() => { localStorage.setItem(LESSONS_KEY, JSON.stringify(lessons)); }, [lessons]);
-  useEffect(() => { localStorage.setItem(PROGRESS_KEY, JSON.stringify(progress)); }, [progress]);
+  useEffect(() => { latestContent.current = { subjects, lessons }; }, [subjects, lessons]);
+  useEffect(() => {
+    if (!authReady) return;
+    if (!db) {
+      remoteListening.current = false;
+      setSyncStatus('local');
+      setRemoteReady(true);
+      return;
+    }
+
+    if (!firestoreApi) {
+      remoteListening.current = false;
+      setSyncStatus('connecting');
+      return;
+    }
+    const { doc, onSnapshot, serverTimestamp, setDoc } = firestoreApi;
+    remoteListening.current = false;
+    setRemoteReady(false);
+    setSyncStatus('connecting');
+    const contentRef = doc(db, 'siteConfig', 'content');
+    const unsubscribe = onSnapshot(contentRef, { includeMetadataChanges: true }, (snapshot) => {
+      remoteListening.current = true;
+      if (!snapshot.exists() && snapshot.metadata.fromCache) {
+        setSyncStatus('offline');
+        setRemoteReady(false);
+        return;
+      }
+      if (!snapshot.exists()) {
+        setRemoteReady(true);
+        if (!firestoreAdmin) { setSyncStatus('missing'); return; }
+        const initial = latestContent.current;
+        const signature = contentSignature(initial.subjects, initial.lessons);
+        remoteSignature.current = signature;
+        setSyncStatus('saving');
+        setDoc(contentRef, { ...initial, updatedAt: serverTimestamp() })
+          .then(() => setSyncStatus('synced'))
+          .catch((error) => { console.error('Firestore initial sync failed', error); setSyncStatus('error'); });
+        return;
+      }
+
+      const data = snapshot.data();
+      const nextSubjects = Array.isArray(data.subjects) ? data.subjects : subjectDefaults;
+      const nextLessons = Array.isArray(data.lessons) ? data.lessons : seedLessons;
+      const signature = contentSignature(nextSubjects, nextLessons);
+      remoteSignature.current = signature;
+      setSubjects((current) => JSON.stringify(current) === JSON.stringify(nextSubjects) ? current : nextSubjects);
+      setLessons((current) => JSON.stringify(current) === JSON.stringify(nextLessons) ? current : nextLessons);
+      setRemoteReady(true);
+      setSyncStatus(snapshot.metadata.fromCache ? 'offline' : snapshot.metadata.hasPendingWrites ? 'saving' : 'synced');
+    }, (error) => {
+      console.error('Firestore live sync failed', error);
+      setRemoteReady(true);
+      setSyncStatus('error');
+    });
+    return unsubscribe;
+  }, [db, firestoreApi, authReady, firestoreAdmin, setSubjects, setLessons]);
+
+  useEffect(() => {
+    if (!db || !firestoreApi || !authReady || !firestoreAdmin || !remoteReady || !remoteListening.current) return;
+    const { doc, serverTimestamp, setDoc } = firestoreApi;
+    const signature = contentSignature(subjects, lessons);
+    if (signature === remoteSignature.current) return;
+    const sequence = ++writeSequence.current;
+    const contentRef = doc(db, 'siteConfig', 'content');
+    setSyncStatus('saving');
+    setDoc(contentRef, { subjects, lessons, updatedAt: serverTimestamp() })
+      .then(() => {
+        if (sequence !== writeSequence.current) return;
+        remoteSignature.current = signature;
+        setSyncStatus('synced');
+      })
+      .catch((error) => {
+        if (sequence !== writeSequence.current) return;
+        console.error('Firestore content save failed', error);
+        setSyncStatus('error');
+        setToast('Đã lưu trên thiết bị, nhưng chưa đồng bộ lên máy chủ. Kiểm tra Firestore Rules và tài khoản quản trị.');
+      });
+  }, [db, firestoreApi, authReady, firestoreAdmin, remoteReady, subjects, lessons]);
+
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 2800); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => {
     if (page !== 'admin' || !authReady || admin) return;
@@ -215,7 +330,7 @@ function App() {
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
-        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
+        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
       </div>
       <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 266 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
@@ -305,13 +420,23 @@ function StatsPage({ subjects, progress, completed, overall, onReset }) {
   </>;
 }
 
-function AdminPage({ subjects, lessons, onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson, onToggleSubject, onToggleLesson, onAddSubject, onAddLesson }) {
+function AdminPage({ subjects, lessons, syncStatus, onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson, onToggleSubject, onToggleLesson, onAddSubject, onAddLesson }) {
   const [tab, setTab] = useState('subjects');
-  return <><PageIntro tag="KHÔNG GIAN QUẢN LÝ" title={<>Bảng quản trị<span className="period">.</span></>} body="Quản lý môn học, liên kết nguồn, trạng thái mở bài và lịch kiểm tra." action={<span className="admin-secure"><ShieldCheck size={15} /> CHỈ QUẢN TRỊ VIÊN</span>} />
-    <div className="admin-callout"><span><Settings2 size={17} /></span><div><b>Trạng thái khóa chỉ áp dụng ở giao diện này</b><small>Dữ liệu quản trị đang lưu trong trình duyệt. Vì đây là website tĩnh, trạng thái này chưa đồng bộ cho học sinh và không thể bảo vệ câu hỏi khỏi tải xuống; cần backend có xác thực để khóa nội dung thật.</small></div></div>
+  const statusLabels = { connecting: 'ĐANG KẾT NỐI', saving: 'ĐANG LƯU…', synced: 'ĐÃ ĐỒNG BỘ', offline: 'ĐANG NGOẠI TUYẾN', error: 'LỖI ĐỒNG BỘ', local: 'CHỈ TRÊN THIẾT BỊ', missing: 'CHƯA CÓ DỮ LIỆU CLOUD' };
+  const syncMessage = syncStatus === 'synced'
+    ? 'Firestore đang đồng bộ realtime tới mọi thiết bị. Sau khi lưu, học sinh nhận thay đổi mà không cần tải lại.'
+    : syncStatus === 'saving' || syncStatus === 'connecting'
+      ? 'Đang kết nối/lưu dữ liệu cloud. Vui lòng chờ trạng thái “Đã đồng bộ” trước khi đóng trang.'
+      : syncStatus === 'error'
+        ? 'Không thể đọc/ghi Firestore. Thay đổi vẫn lưu cục bộ; kiểm tra cấu hình Firebase và Firestore Rules.'
+        : syncStatus === 'missing'
+          ? 'Chưa có dữ liệu cloud hoặc tài khoản này chưa có quyền quản trị Firestore. Hiện nội dung chỉ nằm trên thiết bị.'
+          : 'Đang chạy chế độ localStorage: các tab cùng trình duyệt cập nhật tức thì, nhưng thiết bị/người dùng khác không nhận thay đổi. Cần cấu hình Firestore để bật đồng bộ cloud.';
+  return <><PageIntro tag="KHÔNG GIAN QUẢN LÝ" title={<>Bảng quản trị<span className="period">.</span></>} body="Quản lý môn học, liên kết nguồn, trạng thái mở bài và lịch kiểm tra." action={<div className="admin-status-stack"><span className="admin-secure"><ShieldCheck size={15} /> CHỈ QUẢN TRỊ VIÊN</span><span className={`admin-sync-badge ${syncStatus}`}><i />{statusLabels[syncStatus] || statusLabels.local}</span></div>} />
+    <div className="admin-callout"><span><Settings2 size={17} /></span><div><b>{syncStatus === 'synced' ? 'Đồng bộ trực tiếp đang hoạt động' : 'Trạng thái đồng bộ'}</b><small>{syncMessage} Trạng thái khóa ở website tĩnh vẫn là điều khiển giao diện, không bảo vệ câu hỏi khỏi tải xuống.</small></div></div>
     <div className="admin-tabs"><button className={tab === 'subjects' ? 'active' : ''} onClick={() => setTab('subjects')}>Môn học <span>{subjects.length}</span></button><button className={tab === 'lessons' ? 'active' : ''} onClick={() => setTab('lessons')}>Bài học & kiểm tra <span>{lessons.length}</span></button></div>
     {tab === 'subjects' ? <><div className="admin-table-head"><div><span className="eyebrow section-eyebrow">DANH SÁCH LIÊN KẾT</span><h3>Các môn học</h3></div><button className="primary-button" onClick={onAddSubject}><Plus size={16} /> Thêm môn học</button></div><div className="admin-list">{subjects.map((subject) => <div className="admin-row" key={subject.id}><span className={`admin-row-icon ${subject.color}`}><IconFor name={subject.icon} size={19} /></span><div className="admin-row-main"><strong>{subject.title}</strong><small>{subject.source || subject.url}</small></div><span className="admin-count">{subject.lessons} câu</span><button className={`switch ${subject.open ? 'on' : ''}`} onClick={() => onToggleSubject(subject)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditSubject(subject)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveSubject(subject)} title="Xóa"><Trash2 size={15} /></button></div>)}</div></> : <><div className="admin-table-head"><div><span className="eyebrow section-eyebrow">BÀI ĐANG HIỂN THỊ</span><h3>Lịch bài học & kiểm tra</h3></div><button className="primary-button" onClick={onAddLesson}><Plus size={16} /> Tạo bài mới</button></div><div className="admin-list">{lessons.map((lesson) => <div className="admin-row" key={lesson.id}><span className={`admin-row-icon ${subjects.find((item) => item.id === lesson.subjectId)?.color || 'blue'}`}><CalendarDays size={18} /></span><div className="admin-row-main"><strong>{lesson.title}</strong><small>{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Chưa chọn môn'} · {lesson.kind}</small></div><span className={`status-label ${lesson.open ? 'active' : ''}`}>{lesson.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span><button className={`switch ${lesson.open ? 'on' : ''}`} onClick={() => onToggleLesson(lesson)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditLesson(lesson)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveLesson(lesson)} title="Xóa"><Trash2 size={15} /></button></div>)}</div></>}
-    <div className="admin-bottom-note"><LockKeyhole size={15} /> Bản demo lưu dữ liệu trong localStorage. Xác thực Firebase giúp nhận diện tài khoản; không tự đồng bộ nội dung quản trị giữa các trình duyệt.</div>
+    <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Đã ghi nhận trên Firestore; các thiết bị đang mở sẽ tự nhận thay đổi.' : 'Thay đổi được lưu cục bộ và đồng bộ giữa các tab cùng trình duyệt; thiết bị khác chưa nhận được cho đến khi Firestore kết nối thành công.'}</div>
   </>;
 }
 
