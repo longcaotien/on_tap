@@ -387,18 +387,30 @@ function App() {
     setToast('Đã lưu câu hỏi; người học sẽ nhận nội dung mới ngay khi kết nối.');
   }
   async function reportQuestion(question, reason, details) {
-    if (!db || !firestoreApi) throw new Error('Chức năng báo cáo chưa được kết nối với máy chủ.');
+    if (!db || !firestoreApi) throw new Error('Chức năng báo cáo chưa kết nối Firestore. Cần cấu hình Firebase web app và tải lại trang.');
     const { addDoc, collection, serverTimestamp } = firestoreApi;
-    await addDoc(collection(db, 'questionReports'), {
-      questionId: String(question.id).slice(0, 180),
-      subject: String(question.subject || '').slice(0, 40),
-      topic: String(question.topic || '').slice(0, 180),
-      prompt: String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 1200),
-      reason: String(reason).slice(0, 80),
-      details: String(details || '').slice(0, 1200),
-      status: 'open',
-      createdAt: serverTimestamp(),
-    });
+    try {
+      await addDoc(collection(db, 'questionReports'), {
+        questionId: String(question.id).slice(0, 180),
+        subject: String(question.subject || '').slice(0, 40),
+        topic: String(question.topic || '').slice(0, 180),
+        prompt: String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 1200),
+        reason: String(reason).slice(0, 80),
+        details: String(details || '').slice(0, 1200),
+        status: 'open',
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error('Question report submission failed', error);
+      const code = String(error?.code || '').toLowerCase();
+      if (code.includes('permission-denied')) {
+        throw new Error('Firebase từ chối quyền ghi (permission-denied). Rules của Firestore chưa được triển khai hoặc đang chặn collection questionReports. Triển khai trong đúng project bằng: npx firebase-tools deploy --only firestore:rules --project <PROJECT_ID>. Sau đó tải lại trang và gửi lại; báo cáo lần này chưa được ghi.');
+      }
+      if (code.includes('unauthenticated')) throw new Error('Phiên kết nối Firebase đã hết hạn. Hãy tải lại trang rồi gửi lại báo cáo.');
+      if (code.includes('unavailable') || code.includes('network')) throw new Error('Không kết nối được Firestore. Kiểm tra mạng rồi thử gửi lại.');
+      if (code.includes('invalid-argument')) throw new Error('Dữ liệu báo cáo không hợp lệ. Hãy tải lại trang để nhận phiên bản mới rồi thử lại.');
+      throw new Error(`Không gửi được báo cáo${code ? ` (${code})` : ''}. Kiểm tra Firestore Rules và kết nối Firebase, sau đó thử lại.`);
+    }
     setToast('Đã gửi báo cáo câu hỏi cho quản trị viên.');
   }
   async function resolveQuestionReport(report, status = 'reviewed', reviewNote = '') {
@@ -481,7 +493,7 @@ function App() {
       </header>
       <div className="page-content">
         {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={Boolean(db && firestoreApi)} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}

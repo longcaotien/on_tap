@@ -1,29 +1,34 @@
-import { useMemo, useState } from 'react';
-import { Archive, Check, ImagePlus, Pencil, Plus, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Archive, BookOpen, Check, CheckCircle2, CircleHelp, FileQuestion, ImagePlus, Info, Pencil, Plus, Search, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import bank from './data/questionBank.json';
 
 const subjectNames = { biology: 'Sinh học', physics: 'Vật lý', chemistry: 'Hóa học' };
-const typeNames = { mcq: 'Trắc nghiệm', truefalse: 'Đúng – Sai', short: 'Trả lời ngắn' };
-const newQuestion = () => ({ id: '', subject: 'biology', type: 'mcq', topic: '', topicKey: '', number: 1, prompt: '', options: ['', '', '', ''], answer: 0, statements: [], items: [], sampleAnswer: '', maxChoices: 0, explanation: '', rawHtml: false, figure: null, imageUrl: '', imageFile: null, clearImage: false });
+const typeNames = { mcq: 'Trắc nghiệm', truefalse: 'Đúng / Sai', short: 'Trả lời ngắn' };
+const subjectColors = { biology: 'sage', physics: 'blue', chemistry: 'coral' };
+const emptyQuestion = () => ({ id: '', subject: 'biology', type: 'mcq', topic: '', topicKey: '', number: 1, prompt: '', options: ['', ''], answer: 0, statements: [], items: [], sampleAnswer: '', maxChoices: 0, explanation: '', rawHtml: false, figure: null, imageUrl: '', imageFile: null, clearImage: false });
 
 function toForm(question) {
-  const base = newQuestion();
+  const base = emptyQuestion();
   return {
-    ...base,
-    ...question,
-    options: Array.isArray(question.options) ? question.options : base.options,
-    statements: Array.isArray(question.statements) ? question.statements : [],
-    items: Array.isArray(question.items) ? question.items : [],
+    ...base, ...question,
+    options: Array.isArray(question.options) ? [...question.options] : base.options,
+    statements: Array.isArray(question.statements) ? question.statements.map((item) => ({ ...item })) : [],
+    items: Array.isArray(question.items) ? question.items.map((item) => ({ ...item })) : [],
     imageUrl: question.figure?.kind === 'image' ? question.figure.url || '' : '',
-    imageFile: null,
-    clearImage: false,
+    imageFile: null, clearImage: false,
   };
 }
-
-function promptText(value = '') { return String(value).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); }
+function plain(value = '') { return String(value).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(); }
+function initials(index) { return String.fromCharCode(65 + index); }
+function answerSummary(question) {
+  if (question.type === 'mcq') return question.options?.[question.answer] || 'Chưa thiết lập đáp án';
+  if (question.type === 'truefalse') return `${question.statements?.filter((statement) => statement.answer).length || 0}/${question.statements?.length || 0} nhận định đúng`;
+  return question.sampleAnswer || (question.items?.length ? `${question.answer ?? 0} ý đúng` : 'Chưa thiết lập đáp án');
+}
 
 export default function QuestionAdminPage({ overrides = [], onSaveQuestion, onArchiveQuestion, cloudError = '' }) {
   const [subjectFilter, setSubjectFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -39,92 +44,109 @@ export default function QuestionAdminPage({ overrides = [], onSaveQuestion, onAr
   }, [overrides]);
   const filtered = questions.filter((question) => {
     const matchesSubject = subjectFilter === 'all' || question.subject === subjectFilter;
+    const matchesType = typeFilter === 'all' || question.type === typeFilter;
     const matchesText = `${question.topic || ''} ${question.prompt || ''} ${question.id}`.toLowerCase().includes(search.toLowerCase());
-    return matchesSubject && matchesText;
+    return matchesSubject && matchesType && matchesText;
   });
 
   async function save(form) {
-    if (!form.prompt.trim()) { setError('Nhập nội dung câu hỏi trước khi lưu.'); return; }
-    let payload = {
+    const prompt = form.prompt.trim();
+    if (!prompt) { setError('Nhập nội dung câu hỏi trước khi lưu.'); return; }
+    const payload = {
       id: form.id || `custom-${globalThis.crypto?.randomUUID?.() || Date.now()}`,
-      subject: form.subject,
-      type: form.type,
-      topic: form.topic.trim() || 'Chưa phân loại',
+      subject: form.subject, type: form.type, topic: form.topic.trim() || 'Chưa phân loại',
       topicKey: form.topicKey.trim() || form.topic.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-      number: Math.max(1, Number(form.number) || 1),
-      prompt: form.prompt.trim(),
-      explanation: form.explanation.trim(),
-      rawHtml: form.rawHtml,
+      number: Math.max(1, Number(form.number) || 1), prompt,
+      explanation: form.explanation.trim(), rawHtml: Boolean(form.rawHtml),
       figure: form.clearImage ? null : form.figure || null,
     };
     if (form.type === 'mcq') {
-      payload.options = form.options.map((option) => option.trim()).filter(Boolean);
-      payload.answer = Number(form.answer);
-      if (payload.options.length < 2 || payload.answer >= payload.options.length) { setError('Trắc nghiệm cần ít nhất hai lựa chọn và đáp án hợp lệ.'); return; }
+      const options = form.options.map((option) => option.trim());
+      while (options.length && !options.at(-1)) options.pop();
+      if (options.length < 2 || options.some((option) => !option)) { setError('Mỗi lựa chọn cần có nội dung; câu trắc nghiệm cần ít nhất hai lựa chọn.'); return; }
+      const answer = Number(form.answer);
+      if (!Number.isInteger(answer) || answer < 0 || answer >= options.length) { setError('Chọn đáp án đúng trong các lựa chọn.'); return; }
+      payload.options = options; payload.answer = answer;
     } else if (form.type === 'truefalse') {
-      payload.statements = form.statements.filter((statement) => statement.text.trim()).map((statement, index) => ({ ...statement, label: statement.label || String.fromCharCode(97 + index), text: statement.text.trim(), explanation: statement.explanation || '', answer: Boolean(statement.answer) }));
-      if (!payload.statements.length) { setError('Thêm ít nhất một nhận định đúng/sai.'); return; }
+      payload.statements = form.statements.filter((statement) => statement.text.trim()).map((statement, index) => ({ ...statement, label: statement.label || String.fromCharCode(97 + index), text: statement.text.trim(), explanation: String(statement.explanation || '').trim(), answer: Boolean(statement.answer) }));
+      if (!payload.statements.length) { setError('Thêm ít nhất một nhận định và chọn đáp án Đúng/Sai.'); return; }
     } else {
       payload.sampleAnswer = form.sampleAnswer.trim();
       if (form.items.length) {
-        payload.items = form.items.filter((item) => item.text.trim()).map((item) => ({ text: item.text.trim(), isTarget: item.isTarget !== false, note: item.note || '' }));
+        payload.items = form.items.filter((item) => item.text.trim()).map((item) => ({ text: item.text.trim(), isTarget: item.isTarget !== false, note: String(item.note || '').trim() }));
         payload.answer = Math.max(0, Number(form.answer) || 0);
-        payload.maxChoices = Number(form.maxChoices) || payload.items.length;
+        payload.maxChoices = Math.max(0, Number(form.maxChoices) || payload.items.length);
+        if (!payload.items.length) { setError('Danh sách ý đang trống; thêm ít nhất một ý hoặc xóa danh sách để dùng đáp án mẫu.'); return; }
       } else if (!payload.sampleAnswer) {
-        setError('Nhập đáp án tham khảo cho câu trả lời ngắn.'); return;
+        setError('Nhập đáp án tham khảo để người học có thể đối chiếu.'); return;
       }
     }
     setSaving(true); setError('');
-    try {
-      await onSaveQuestion(payload, form.imageFile);
-      setEditing(null);
-    } catch (saveError) {
-      setError(saveError.message || 'Không thể lưu câu hỏi. Kiểm tra Firebase Storage/Firestore.');
-    } finally { setSaving(false); }
+    try { await onSaveQuestion(payload, form.imageFile); setEditing(null); }
+    catch (saveError) { setError(saveError.message || 'Không thể lưu. Kiểm tra kết nối và quyền Firebase.'); }
+    finally { setSaving(false); }
   }
-
   async function archive(question) {
+    if (!window.confirm(`Ẩn câu “${plain(question.prompt).slice(0, 90)}…” khỏi kho luyện tập?`)) return;
     setError('');
     try { await onArchiveQuestion(question); }
     catch (archiveError) { setError(archiveError.message || 'Không thể ẩn câu hỏi.'); }
   }
 
-  return <section className="question-admin">
-    <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">NGÂN HÀNG TÍCH HỢP</span><h3>{questions.length} câu hỏi</h3><p>Sửa câu mặc định hoặc thêm câu mới; thay đổi sẽ cập nhật trực tiếp khi Firestore đang kết nối.</p></div><button className="primary-button" onClick={() => { setError(''); setEditing(newQuestion()); }}><Plus size={16} /> Thêm câu hỏi</button></div>
-    {cloudError && <div className="admin-cloud-warning">{cloudError} Có thể xem dữ liệu mặc định, nhưng cần Firebase/Firestore để lưu thay đổi cho mọi thiết bị.</div>}
-    {error && !editing && <div className="admin-cloud-error">{error}</div>}
-    <div className="question-admin-toolbar"><label className="question-admin-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm nội dung hoặc chuyên đề…" /></label><select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="all">Tất cả môn</option>{Object.entries(subjectNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></div>
-    <div className="question-admin-list">{filtered.map((question) => {
-      const hasOverride = overrideMap.has(question.id);
-      return <article className="question-admin-row" key={question.id}>
-        <div className="question-admin-row-meta"><span>{subjectNames[question.subject] || question.subject}</span><span>{typeNames[question.type] || question.type}</span><span>{question.topic || 'Chưa phân loại'}</span>{hasOverride && <b>ĐÃ CHỈNH SỬA</b>}</div>
-        <p><strong>Câu {question.number || '—'}.</strong> {promptText(question.prompt).slice(0, 260)}</p>
-        <div className="question-admin-answer">{question.type === 'mcq' ? `Đáp án: ${question.options?.[question.answer] || '—'}` : question.type === 'truefalse' ? `${question.statements?.length || 0} nhận định` : `Đáp án mẫu: ${promptText(question.sampleAnswer || question.explanation).slice(0, 180)}`}</div>
-        <div className="question-admin-actions"><button className="row-action" onClick={() => { setError(''); setEditing(toForm(question)); }} title="Sửa câu hỏi"><Pencil size={15} /> Sửa</button><button className="row-action danger" onClick={() => archive(question)} title="Ẩn câu hỏi khỏi kho"><Archive size={15} /> Ẩn</button></div>
+  return <section className="question-admin-v2">
+    <header className="qa-hero"><div className="qa-hero-copy"><span className="qa-kicker"><BookOpen size={13}/> NGÂN HÀNG HỌC TẬP</span><h2>Câu hỏi & đáp án</h2><p>Chỉnh sửa nội dung một cách rõ ràng. Thay đổi sẽ đồng bộ tới người học khi Firebase đã kết nối.</p></div><button className="qa-primary" onClick={() => { setError(''); setEditing(emptyQuestion()); }}><Plus size={17}/> Tạo câu hỏi</button></header>
+    <div className="qa-stat-grid"><div className="qa-stat"><span>TỔNG CÂU HỎI</span><b>{questions.length}</b><small>trong kho hiện tại</small></div><div className="qa-stat"><span>ĐÃ TÙY CHỈNH</span><b>{[...overrideMap.values()].filter((item) => !item.deleted).length}</b><small>thay đổi trên Firestore</small></div><div className="qa-stat"><span>ĐANG HIỂN THỊ</span><b>{filtered.length}</b><small>theo bộ lọc hiện tại</small></div><div className="qa-sync-card"><ShieldCheck size={18}/><div><b>{cloudError ? 'Cần kiểm tra kết nối' : 'Nội dung công khai'}</b><small>{cloudError || 'Câu hỏi đã lưu sẽ được dùng chung trên các thiết bị.'}</small></div></div></div>
+    {(error || cloudError) && <div className={`qa-alert ${error ? 'danger' : 'warning'}`}><CircleHelp size={17}/><div><b>{error ? 'Chưa hoàn tất thao tác' : 'Chưa đọc được dữ liệu đồng bộ'}</b><p>{error || cloudError}</p></div></div>}
+    <div className="qa-toolbar"><label className="qa-search"><Search size={17}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm câu hỏi, chuyên đề hoặc mã…"/><kbd>⌕</kbd></label><label className="qa-filter"><span>MÔN</span><select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="all">Tất cả môn</option>{Object.entries(subjectNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown size={14}/></label><label className="qa-filter"><span>DẠNG CÂU</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="all">Tất cả dạng</option>{Object.entries(typeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown size={14}/></label></div>
+    <div className="qa-list-heading"><div><span className="qa-kicker">DANH SÁCH CÂU HỎI</span><h3>{filtered.length} kết quả</h3></div><span>Sắp xếp theo thứ tự trong bộ câu hỏi</span></div>
+    {filtered.length ? <div className="qa-question-list">{filtered.map((question) => {
+      const edited = overrideMap.has(question.id);
+      return <article className="qa-question-card" key={question.id}>
+        <div className={`qa-subject-mark ${subjectColors[question.subject] || 'blue'}`}><FileQuestion size={19}/></div>
+        <div className="qa-question-content"><div className="qa-meta"><span>{subjectNames[question.subject] || question.subject}</span><i>·</i><span>{typeNames[question.type] || question.type}</span><i>·</i><span>{question.topic || 'Chưa phân loại'}</span>{edited && <b className="qa-edited-tag"><Check size={11}/> ĐÃ SỬA</b>}</div><h4><span>Câu {question.number || '—'}.</span> {plain(question.prompt).slice(0, 240)}{plain(question.prompt).length > 240 ? '…' : ''}</h4><div className="qa-answer"><CheckCircle2 size={14}/><span><b>Đáp án:</b> {plain(answerSummary(question)).slice(0, 180)}</span></div></div>
+        <div className="qa-card-actions"><button className="qa-edit-button" onClick={() => { setError(''); setEditing(toForm(question)); }}><Pencil size={13}/><span>Sửa đáp án</span></button><button className="qa-icon-button" onClick={() => archive(question)} title="Ẩn khỏi kho" aria-label="Ẩn khỏi kho"><Archive size={16}/></button></div>
       </article>;
-    })}</div>
-    {editing && <QuestionEditor question={editing} saving={saving} error={error} onClose={() => !saving && setEditing(null)} onSave={save} />}
+    })}</div> : <div className="qa-empty"><Search size={24}/><h3>Không có kết quả phù hợp</h3><p>Thử đổi từ khóa hoặc bộ lọc môn học.</p></div>}
+    {editing && <QuestionEditor question={editing} saving={saving} error={error} onClose={() => !saving && setEditing(null)} onSave={save}/>}
   </section>;
 }
 
 function QuestionEditor({ question, saving, error, onClose, onSave }) {
   const [form, setForm] = useState(() => ({ ...question, options: [...(question.options || [])], statements: [...(question.statements || [])], items: [...(question.items || [])] }));
-  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+  const updateOption = (index, value) => setForm((current) => ({ ...current, options: current.options.map((option, i) => i === index ? value : option) }));
   const isNew = !form.id;
-  return <div className="modal-backdrop question-editor-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-    <form className="form-modal question-editor modal-card" onSubmit={(event) => { event.preventDefault(); onSave(form); }}>
-      <div className="modal-heading"><div><span className="eyebrow">NGÂN HÀNG CÂU HỎI</span><h2>{isNew ? 'Thêm câu hỏi' : 'Chỉnh sửa câu hỏi'}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button></div>
-      <div className="form-row"><label>Môn học<select value={form.subject} onChange={(event) => set('subject', event.target.value)}>{Object.entries(subjectNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><label>Loại câu<select value={form.type} onChange={(event) => set('type', event.target.value)}><option value="mcq">Trắc nghiệm</option><option value="truefalse">Đúng – Sai</option><option value="short">Trả lời ngắn</option></select></label></div>
-      <div className="form-row"><label>Chuyên đề<input required value={form.topic} onChange={(event) => set('topic', event.target.value)} placeholder="Ví dụ: Bài 1 · Khái quát" /></label><label>Số câu<input type="number" min="1" value={form.number} onChange={(event) => set('number', event.target.value)} /></label></div>
-      <label>Nội dung câu hỏi<textarea required rows="4" value={form.prompt} onChange={(event) => set('prompt', event.target.value)} placeholder="Nhập đề bài…" /></label>
-      <label className="form-check"><input type="checkbox" checked={form.rawHtml} onChange={(event) => set('rawHtml', event.target.checked)} /> Nội dung có định dạng HTML (chỉ dùng nội dung đáng tin cậy)</label>
-      {form.type === 'mcq' && <fieldset className="question-editor-fieldset"><legend>Các lựa chọn</legend>{form.options.map((option, index) => <label key={index}>Lựa chọn {String.fromCharCode(65 + index)}<textarea rows="2" value={option} onChange={(event) => set('options', form.options.map((value, i) => i === index ? event.target.value : value))} /></label>)}<div className="form-row"><button type="button" className="cancel-button" onClick={() => set('options', [...form.options, ''])}>+ Thêm lựa chọn</button><label>Đáp án đúng<select value={form.answer} onChange={(event) => set('answer', Number(event.target.value))}>{form.options.map((_, index) => <option key={index} value={index}>{String.fromCharCode(65 + index)}</option>)}</select></label></div></fieldset>}
-      {form.type === 'truefalse' && <fieldset className="question-editor-fieldset"><legend>Nhận định</legend>{form.statements.map((statement, index) => <div className="question-statement-editor" key={index}><label>Nhận định {String.fromCharCode(97 + index)}<textarea rows="2" value={statement.text || ''} onChange={(event) => set('statements', form.statements.map((item, i) => i === index ? { ...item, text: event.target.value } : item))} /></label><div className="form-row"><label>Đáp án<select value={String(Boolean(statement.answer))} onChange={(event) => set('statements', form.statements.map((item, i) => i === index ? { ...item, answer: event.target.value === 'true' } : item))}><option value="true">Đúng</option><option value="false">Sai</option></select></label><button type="button" className="row-action danger" onClick={() => set('statements', form.statements.filter((_, i) => i !== index))}>Xóa nhận định</button></div><label>Giải thích<textarea rows="2" value={statement.explanation || ''} onChange={(event) => set('statements', form.statements.map((item, i) => i === index ? { ...item, explanation: event.target.value } : item))} /></label></div>)}<button type="button" className="cancel-button" onClick={() => set('statements', [...form.statements, { label: String.fromCharCode(97 + form.statements.length), text: '', answer: true, explanation: '' }])}>+ Thêm nhận định</button></fieldset>}
-      {form.type === 'short' && <fieldset className="question-editor-fieldset"><legend>Đáp án câu trả lời ngắn</legend><label>Đáp án tham khảo<textarea rows="3" value={form.sampleAnswer || ''} onChange={(event) => set('sampleAnswer', event.target.value)} placeholder="Viết đáp án để người học tự đối chiếu…" /></label>{form.items.length > 0 && <><label>Danh sách ý (mỗi dòng là một ý)<textarea rows="4" value={form.items.map((item) => item.text).join('\n')} onChange={(event) => set('items', event.target.value.split('\n').map((text, index) => ({ ...(form.items[index] || {}), text, isTarget: form.items[index]?.isTarget ?? true, note: form.items[index]?.note || '' })))} /></label><div className="form-row"><label>Số ý đúng<input type="number" min="0" value={form.answer ?? 0} onChange={(event) => set('answer', event.target.value)} /></label><label>Tối đa lựa chọn<input type="number" min="0" value={form.maxChoices ?? form.items.length} onChange={(event) => set('maxChoices', event.target.value)} /></label></div></>}</fieldset>}
-      <fieldset className="question-editor-fieldset"><legend>Hình minh họa</legend>{form.imageUrl && !form.clearImage && <img className="question-image-preview" src={form.imageUrl} alt="Ảnh minh họa câu hỏi" />}<label className="image-picker"><ImagePlus size={17} /> Chọn ảnh từ thiết bị<input type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) { set('imageFile', file); set('clearImage', false); } }} /></label><small>Ảnh tối đa 5 MB. Cần bật Firebase Storage để tải ảnh lên cho mọi người xem.</small>{form.imageFile && <span className="selected-image-name">{form.imageFile.name}</span>}{(form.imageUrl || form.figure) && <button type="button" className="text-link" onClick={() => { set('imageUrl', ''); set('figure', null); set('imageFile', null); set('clearImage', true); }}>Gỡ hình minh họa</button>}</fieldset>
-      <label>Giải thích chung<textarea rows="4" value={form.explanation || ''} onChange={(event) => set('explanation', event.target.value)} placeholder="Giải thích vì sao đáp án đúng…" /></label>
-      {error && <div className="auth-error">{error}</div>}
-      <div className="form-actions"><button type="button" className="cancel-button" onClick={onClose} disabled={saving}>Hủy</button><button type="submit" className="primary-button" disabled={saving}>{saving ? 'Đang lưu…' : <><Check size={15} /> Lưu câu hỏi</>}</button></div>
+  const correctAnswer = form.type === 'mcq' ? form.options[Number(form.answer)] || 'Chưa chọn' : form.type === 'truefalse' ? `${form.statements.filter((item) => item.answer).length} nhận định đúng` : form.sampleAnswer || (form.items.length ? `${form.answer || 0} ý đúng` : 'Chưa nhập');
+
+  return <div className="qa-editor-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !saving && onClose()}>
+    <form className="qa-editor" onSubmit={(event) => { event.preventDefault(); onSave(form); }}>
+      <header className="qa-editor-header"><div className="qa-editor-heading"><span className="qa-kicker"><FileQuestion size={13}/> BIÊN TẬP NỘI DUNG</span><h2>{isNew ? 'Tạo câu hỏi mới' : 'Chỉnh sửa câu hỏi'}</h2><p>{isNew ? 'Điền nội dung và đáp án để thêm câu vào ngân hàng.' : `Mã câu: ${form.id} · Các thay đổi sẽ được áp dụng cho người học.`}</p></div><button type="button" className="qa-close" onClick={onClose} aria-label="Đóng" disabled={saving}><X size={19}/></button></header>
+      <div className="qa-editor-body"><div className="qa-editor-main">
+        <section className="qa-editor-section"><div className="qa-section-title"><span className="qa-section-number">01</span><div><h3>Thông tin câu hỏi</h3><p>Phân loại để học sinh dễ tìm và ôn tập.</p></div></div><div className="qa-fields-two"><label className="qa-field">Môn học<select value={form.subject} onChange={(event) => update('subject', event.target.value)}>{Object.entries(subjectNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><label className="qa-field">Dạng câu hỏi<select value={form.type} onChange={(event) => update('type', event.target.value)}>{Object.entries(typeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label><label className="qa-field">Chuyên đề<input value={form.topic} onChange={(event) => update('topic', event.target.value)} placeholder="Ví dụ: Di truyền học"/></label><label className="qa-field">Số thứ tự<input type="number" min="1" value={form.number} onChange={(event) => update('number', event.target.value)}/></label></div><label className="qa-field qa-prompt-field">Nội dung câu hỏi<textarea required rows="5" value={form.prompt} onChange={(event) => update('prompt', event.target.value)} placeholder="Viết câu hỏi rõ ràng, đầy đủ dữ kiện…"/><small>Có thể xuống dòng và dùng ký hiệu toán học theo nội dung bộ câu hỏi.</small></label></section>
+        <section className="qa-editor-section"><div className="qa-section-title"><span className="qa-section-number">02</span><div><h3>Đáp án</h3><p>{form.type === 'mcq' ? 'Chọn phương án đúng; người học sẽ được chấm tự động.' : form.type === 'truefalse' ? 'Thêm từng nhận định và đánh dấu đáp án chính xác.' : 'Nhập đáp án tham khảo để người học tự đối chiếu.'}</p></div></div>
+          {form.type === 'mcq' && <div className="qa-options-editor">{form.options.map((option, index) => <div className={`qa-option-row ${Number(form.answer) === index ? 'selected' : ''}`} key={index}><button type="button" className="qa-option-correct" onClick={() => update('answer', index)} aria-label={`Chọn ${initials(index)} là đáp án đúng`}>{Number(form.answer) === index ? <Check size={15}/> : initials(index)}</button><textarea rows="2" value={option} onChange={(event) => updateOption(index, event.target.value)} placeholder={`Nhập lựa chọn ${initials(index)}…`}/><button type="button" className="qa-remove" disabled={form.options.length <= 2} onClick={() => setForm((current) => ({ ...current, options: current.options.filter((_, i) => i !== index), answer: Number(current.answer) === index ? 0 : Number(current.answer) > index ? Number(current.answer) - 1 : Number(current.answer) }))} aria-label="Xóa lựa chọn"><X size={15}/></button></div>)}<button type="button" className="qa-add-row" onClick={() => update('options', [...form.options, ''])}><Plus size={15}/> Thêm lựa chọn</button></div>}
+          {form.type === 'truefalse' && <div className="qa-statements-editor">{form.statements.map((statement, index) => <article className="qa-statement-row" key={index}><div className="qa-statement-head"><span>NHẬN ĐỊNH {String.fromCharCode(65 + index)}</span><button type="button" className="qa-remove-text" onClick={() => update('statements', form.statements.filter((_, i) => i !== index))}><Trash2 size={13}/> Xóa</button></div><textarea rows="3" value={statement.text || ''} onChange={(event) => update('statements', form.statements.map((item, i) => i === index ? { ...item, text: event.target.value } : item))} placeholder="Nhập nội dung nhận định…"/><div className="qa-binary-choice"><span>Đáp án đúng</span><button type="button" className={statement.answer ? 'active true' : ''} onClick={() => update('statements', form.statements.map((item, i) => i === index ? { ...item, answer: true } : item))}>Đúng</button><button type="button" className={!statement.answer ? 'active false' : ''} onClick={() => update('statements', form.statements.map((item, i) => i === index ? { ...item, answer: false } : item))}>Sai</button></div><label className="qa-field">Giải thích nhận định<textarea rows="2" value={statement.explanation || ''} onChange={(event) => update('statements', form.statements.map((item, i) => i === index ? { ...item, explanation: event.target.value } : item))} placeholder="Không bắt buộc"/></label></article>)}<button type="button" className="qa-add-row" onClick={() => update('statements', [...form.statements, { label: String.fromCharCode(97 + form.statements.length), text: '', answer: true, explanation: '' }])}><Plus size={15}/> Thêm nhận định</button></div>}
+          {form.type === 'short' && <div className="qa-short-editor"><label className="qa-field">Đáp án tham khảo<textarea rows="4" value={form.sampleAnswer || ''} onChange={(event) => update('sampleAnswer', event.target.value)} placeholder="Viết lời giải / đáp án đầy đủ…"/><small>Hiển thị cho người học sau khi họ chọn “Xem đáp án”.</small></label><div className="qa-items-title"><div><b>Chấm theo số ý (không bắt buộc)</b><small>Dùng khi câu trả lời được quy đổi thành số ý đúng.</small></div><button type="button" className="qa-toggle" aria-pressed={form.items.length > 0} onClick={() => update('items', form.items.length ? [] : [{ text: '', isTarget: true, note: '' }])}><span/></button></div>{form.items.length > 0 && <><div className="qa-items-list">{form.items.map((item, index) => <div className="qa-item-row" key={index}><span>{index + 1}</span><input value={item.text} onChange={(event) => update('items', form.items.map((entry, i) => i === index ? { ...entry, text: event.target.value } : entry))} placeholder="Nội dung ý / phương án…"/><button type="button" className={`qa-target-toggle ${item.isTarget !== false ? 'on' : ''}`} onClick={() => update('items', form.items.map((entry, i) => i === index ? { ...entry, isTarget: entry.isTarget === false } : entry))}>{item.isTarget !== false ? 'Đáp án đúng' : 'Phương án nhiễu'}</button><button type="button" className="qa-remove" onClick={() => update('items', form.items.filter((_, i) => i !== index))} aria-label="Xóa ý"><X size={15}/></button></div>)}</div><button type="button" className="qa-add-row" onClick={() => update('items', [...form.items, { text: '', isTarget: true, note: '' }])}><Plus size={15}/> Thêm ý</button><div className="qa-fields-two qa-answer-count"><label className="qa-field">Số ý đúng<input type="number" min="0" value={form.answer ?? 0} onChange={(event) => update('answer', event.target.value)}/></label><label className="qa-field">Tối đa đáp án<input type="number" min="0" value={form.maxChoices ?? form.items.length} onChange={(event) => update('maxChoices', event.target.value)}/></label></div></>}</div>}
+        </section>
+        <section className="qa-editor-section"><div className="qa-section-title"><span className="qa-section-number">03</span><div><h3>Giải thích chung</h3><p>Giúp người học hiểu vì sao đáp án đúng.</p></div></div><label className="qa-field"><span>Lời giải</span><textarea rows="4" value={form.explanation || ''} onChange={(event) => update('explanation', event.target.value)} placeholder="Nhập giải thích, công thức hoặc kiến thức liên quan…"/></label></section>
+        <section className="qa-editor-section"><div className="qa-section-title"><span className="qa-section-number">04</span><div><h3>Hình minh họa</h3><p>Ảnh hiển thị cùng câu hỏi; tối đa 5 MB.</p></div></div><ImagePicker form={form} onChange={update}/></section>
+        <details className="qa-advanced"><summary><Info size={15}/> Tùy chọn nâng cao: nội dung HTML</summary><label><input type="checkbox" checked={form.rawHtml} onChange={(event) => update('rawHtml', event.target.checked)}/> Render prompt/đáp án như HTML tin cậy</label><p>Chỉ bật với nội dung do quản trị viên kiểm soát. HTML không đáng tin cậy có thể gây rủi ro bảo mật.</p></details>
+        {error && <div className="qa-alert danger qa-editor-error"><CircleHelp size={17}/><div><b>Không lưu được câu hỏi</b><p>{error}</p></div></div>}
+      </div><aside className="qa-preview"><div className="qa-preview-card"><span className="qa-kicker"><Info size={12}/> XEM TRƯỚC</span><span className={`qa-preview-subject ${subjectColors[form.subject] || 'blue'}`}>{subjectNames[form.subject]} · {typeNames[form.type]}</span><h3>{plain(form.prompt) || 'Nội dung câu hỏi sẽ hiện ở đây'}</h3><div className="qa-preview-answer"><CheckCircle2 size={16}/><div><small>ĐÁP ÁN THAM KHẢO</small><b>{plain(correctAnswer) || 'Chưa nhập đáp án'}</b></div></div>{form.figure?.kind === 'image' && <img src={form.figure.url} alt="Hình minh họa câu hỏi"/>}</div><div className="qa-preview-tip"><ShieldCheck size={16}/><p>Kiểm tra kỹ đáp án và lời giải trước khi lưu. Nội dung mới sẽ áp dụng trên các thiết bị khi Firestore đồng bộ.</p></div></aside></div>
+      <footer className="qa-editor-footer"><div><span className="qa-save-indicator"><i/>{saving ? 'Đang lưu lên hệ thống…' : 'Thay đổi chưa được lưu'}</span></div><div><button type="button" className="qa-cancel" onClick={onClose} disabled={saving}>Hủy</button><button type="submit" className="qa-save" disabled={saving}>{saving ? <><span className="qa-spinner"/> Đang lưu…</> : <><Check size={16}/> Lưu câu hỏi</>}</button></div></footer>
     </form>
+  </div>;
+}
+
+function ImagePicker({ form, onChange }) {
+  const [preview, setPreview] = useState(form.imageUrl || '');
+  useEffect(() => {
+    if (!form.imageFile) { setPreview(form.clearImage ? '' : form.imageUrl || ''); return; }
+    const url = URL.createObjectURL(form.imageFile); setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [form.imageFile, form.imageUrl, form.clearImage]);
+  return <div className={`qa-image-picker ${preview ? 'has-image' : ''}`}>
+    {preview ? <div className="qa-image-preview"><img src={preview} alt="Xem trước ảnh minh họa"/><button type="button" onClick={() => { onChange('figure', null); onChange('imageUrl', ''); onChange('imageFile', null); onChange('clearImage', true); }}><Trash2 size={14}/> Gỡ ảnh</button></div> : <label className="qa-image-empty"><Upload size={21}/><b>Chọn ảnh minh họa</b><span>PNG, JPG hoặc WEBP · tối đa 5 MB</span><input type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) { onChange('imageFile', file); onChange('clearImage', false); } }}/></label>}
+    {preview && <label className="qa-image-replace"><ImagePlus size={14}/> Đổi ảnh<input type="file" accept="image/*" onChange={(event) => { const file = event.target.files?.[0]; if (file) { onChange('imageFile', file); onChange('clearImage', false); } }}/></label>}
   </div>;
 }
