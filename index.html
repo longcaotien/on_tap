@@ -21,16 +21,29 @@
     <script>
       (() => {
         const root = document.getElementById('root');
-        const showBootError = () => {
-          if (!root || root.dataset.appMounted === 'true') return;
-          root.innerHTML = '<main style="min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:24px;background:#f4f1e9;color:#405a46;font:16px system-ui,sans-serif;text-align:center"><h1 style="margin:0;color:#26332e">Trang chưa tải được.</h1><p style="max-width:460px;line-height:1.6">Kiểm tra kết nối rồi thử lại. Nếu vừa cập nhật website, hãy tải lại mạnh để lấy tệp mới.</p><button id="boot-retry" style="border:0;border-radius:9px;padding:11px 18px;background:#405a46;color:white;font-weight:600">Tải lại trang</button></main>';
-          root.querySelector('#boot-retry')?.addEventListener('click', () => window.location.reload());
+        const bootScript = document.querySelector('script[type="module"][src]');
+        let timer;
+        const reloadFresh = (automatic = false) => {
+          const url = new URL(window.location.href);
+          if (automatic && url.searchParams.has('_boot')) return false;
+          url.searchParams.set('_boot', String(Date.now()));
+          window.location.replace(url.href);
+          return true;
         };
-        const timer = window.setTimeout(showBootError, 15000);
+        const showBootError = (reason) => {
+          if (!root || root.dataset.appMounted === 'true') return;
+          root.innerHTML = '<main style="min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:24px;background:#f4f1e9;color:#405a46;font:16px system-ui,sans-serif;text-align:center"><span style="font-size:32px;color:#d08155">✳</span><h1 style="margin:0;color:#26332e">Trang chưa tải được.</h1><p style="max-width:500px;line-height:1.6">Ứng dụng chưa tải được tệp mới. Trang sẽ thử tải lại một lần; nếu vẫn lỗi, kiểm tra kết nối hoặc thử lại sau.</p><code id="boot-detail" style="max-width:min(700px,90vw);overflow-wrap:anywhere;color:#777;font-size:12px"></code><button id="boot-retry" style="border:0;border-radius:9px;padding:11px 18px;background:#405a46;color:white;font-weight:600">Tải lại và làm mới bộ nhớ đệm</button></main>';
+          const detail = root.querySelector('#boot-detail');
+          if (detail) detail.textContent = reason || (navigator.onLine ? 'Không nhận được phản hồi từ tệp ứng dụng.' : 'Thiết bị hiện không có kết nối Internet.');
+          root.querySelector('#boot-retry')?.addEventListener('click', () => reloadFresh(false));
+        };
+        timer = window.setTimeout(() => showBootError(`Ứng dụng chưa khởi động sau 30 giây. Tệp dự kiến: ${bootScript?.src || 'không xác định'}`), 30000);
         window.addEventListener('error', (event) => {
-          if (event.target?.tagName === 'SCRIPT' && event.target.type === 'module') {
+          const script = event.target;
+          if (script?.tagName === 'SCRIPT' && script.type === 'module') {
             window.clearTimeout(timer);
-            showBootError();
+            const reason = `Không tải được tệp ứng dụng: ${script.src || bootScript?.src || 'không xác định'}`;
+            if (!reloadFresh(true)) showBootError(reason);
           }
         }, true);
       })();

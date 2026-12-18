@@ -50,5 +50,11 @@ class AppErrorBoundary extends React.Component {
 
 const root = document.getElementById('root');
 if (root) {
+  root.dataset.appMounted = 'true';
+  const currentUrl = new URL(window.location.href);
+  if (currentUrl.searchParams.has('_boot')) {
+    currentUrl.searchParams.delete('_boot');
+    window.history.replaceState({}, '', currentUrl.href);
+  }
   createRoot(root).render(<React.StrictMode><AppErrorBoundary><App /></AppErrorBoundary></React.StrictMode>);
 }
