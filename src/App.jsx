@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check,
+  Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check, Flag,
   ChevronRight, CircleHelp, Clock3, FlaskConical, GraduationCap,
-  LayoutDashboard, Leaf, LogOut, Menu, Plus, Search, Settings2, ShieldCheck,
+  LayoutDashboard, Leaf, LogOut, Menu, Plus, Search, Settings2, ShieldCheck, ImagePlus,
   Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole,
 } from 'lucide-react';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
 const PracticePage = lazy(() => import('./Practice.jsx'));
+const QuestionAdminPage = lazy(() => import('./QuestionAdmin.jsx'));
 
 const subjectDefaults = [
   { id: 'bio', title: 'Sinh học', subtitle: 'Sinh học 11 · BioMaster', color: 'sage', icon: 'leaf', label: 'BIOLOGY', chapters: '5 chuyên đề', lessons: 136, description: 'Quang hợp, hô hấp, tiêu hóa và hệ tuần hoàn.', url: 'https://longcaotien.github.io/on_tap_sinh_hoc/', open: true, source: 'longcaotien/on_tap_sinh_hoc' },
@@ -70,6 +71,8 @@ function useFirebaseAuth() {
   const [auth, setAuth] = useState(null);
   const [db, setDb] = useState(null);
   const [firestoreApi, setFirestoreApi] = useState(null);
+  const [storage, setStorage] = useState(null);
+  const [storageApi, setStorageApi] = useState(null);
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -79,8 +82,9 @@ function useFirebaseAuth() {
       authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
       projectId: env.VITE_FIREBASE_PROJECT_ID,
       appId: env.VITE_FIREBASE_APP_ID,
+      storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || undefined,
     };
-    if (Object.values(config).some((item) => !item)) { setReady(true); return; }
+    if ([config.apiKey, config.authDomain, config.projectId, config.appId].some((item) => !item)) { setReady(true); return; }
     try {
       const app = getApps().length ? getApps()[0] : initializeApp(config);
       const firebaseAuth = getAuth(app);
@@ -89,10 +93,16 @@ function useFirebaseAuth() {
         setDb(firestore.getFirestore(app));
         setFirestoreApi(firestore);
       }).catch((error) => { console.error('Firestore SDK failed to load', error); });
+      if (config.storageBucket) {
+        import('@firebase/storage').then((storageModule) => {
+          setStorage(storageModule.getStorage(app));
+          setStorageApi(storageModule);
+        }).catch((error) => { console.error('Firebase Storage SDK failed to load', error); });
+      }
       return onAuthStateChanged(firebaseAuth, (currentUser) => { setUser(currentUser); setReady(true); });
     } catch (error) { console.error('Firebase init failed', error); setReady(true); }
   }, []);
-  return { auth, db, firestoreApi, user, setUser, ready };
+  return { auth, db, firestoreApi, storage, storageApi, user, setUser, ready };
 }
 
 function App() {
@@ -102,6 +112,7 @@ function App() {
   const [page, setPage] = useState(() => window.location.pathname.endsWith('/admin.html') ? 'admin' : 'home');
   const [practiceSubject, setPracticeSubject] = useState('biology');
   const [practiceType, setPracticeType] = useState('all');
+  const [practiceLessonQuestions, setPracticeLessonQuestions] = useState([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Tất cả');
   const [modal, setModal] = useState('');
@@ -111,15 +122,45 @@ function App() {
   const [authError, setAuthError] = useState('');
   const [syncStatus, setSyncStatus] = useState('connecting');
   const [remoteReady, setRemoteReady] = useState(false);
+  const [questionOverrides, setQuestionOverrides] = useState([]);
+  const [questionReports, setQuestionReports] = useState([]);
+  const [cloudContentError, setCloudContentError] = useState('');
+  const [updateVersion, setUpdateVersion] = useState('');
   const latestContent = useRef({ subjects, lessons });
   const remoteSignature = useRef(null);
   const remoteListening = useRef(false);
   const writeSequence = useRef(0);
-  const { auth, db, firestoreApi, user, setUser, ready: authReady } = useFirebaseAuth();
+  const { auth, db, firestoreApi, storage, storageApi, user, setUser, ready: authReady } = useFirebaseAuth();
   const admin = user?.email?.toLowerCase() === ADMIN_EMAIL || user?.email === 'preview@ontap.local';
   const firestoreAdmin = user?.email?.toLowerCase() === ADMIN_EMAIL && user?.emailVerified === true;
 
   useEffect(() => { latestContent.current = { subjects, lessons }; }, [subjects, lessons]);
+  useEffect(() => {
+    let stopped = false;
+    let knownVersion = '';
+    const manifestUrl = new URL('build-info.json', window.location.href);
+    async function checkForRelease() {
+      try {
+        manifestUrl.searchParams.set('_', String(Date.now()));
+        const response = await fetch(manifestUrl, { cache: 'no-store' });
+        if (!response.ok) return;
+        const manifest = await response.json();
+        const version = typeof manifest.version === 'string' ? manifest.version : '';
+        if (!version || stopped) return;
+        if (!knownVersion) { knownVersion = version; return; }
+        if (knownVersion !== version) setUpdateVersion(version);
+      } catch { /* Offline: continue using the currently loaded release. */ }
+    }
+    checkForRelease();
+    const interval = window.setInterval(checkForRelease, 60_000);
+    window.addEventListener('focus', checkForRelease);
+    return () => { stopped = true; window.clearInterval(interval); window.removeEventListener('focus', checkForRelease); };
+  }, []);
+  useEffect(() => {
+    if (!updateVersion || page === 'practice') return undefined;
+    const timer = window.setTimeout(() => applyReleaseUpdate(updateVersion), 1000);
+    return () => window.clearTimeout(timer);
+  }, [updateVersion, page]);
   useEffect(() => {
     if (!authReady) return;
     if (!db) {
@@ -198,6 +239,31 @@ function App() {
       });
   }, [db, firestoreApi, authReady, firestoreAdmin, remoteReady, subjects, lessons]);
 
+  useEffect(() => {
+    if (!db || !firestoreApi) return;
+    const { collection, onSnapshot } = firestoreApi;
+    return onSnapshot(collection(db, 'questionOverrides'), (snapshot) => {
+      setQuestionOverrides(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
+      setCloudContentError('');
+    }, (error) => {
+      console.error('Question override listener failed', error);
+      setCloudContentError('Không đọc được câu hỏi cloud. Kiểm tra Firestore Rules.');
+    });
+  }, [db, firestoreApi]);
+
+  useEffect(() => {
+    if (!firestoreAdmin || !db || !firestoreApi) { setQuestionReports([]); return; }
+    const { collection, onSnapshot } = firestoreApi;
+    return onSnapshot(collection(db, 'questionReports'), (snapshot) => {
+      const entries = snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id }));
+      entries.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+      setQuestionReports(entries);
+    }, (error) => {
+      console.error('Question report listener failed', error);
+      setCloudContentError('Không đọc được báo cáo. Kiểm tra quyền quản trị trong Firestore Rules.');
+    });
+  }, [db, firestoreApi, firestoreAdmin]);
+
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 2800); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => {
     if (page !== 'admin' || !authReady || admin) return;
@@ -232,13 +298,19 @@ function App() {
   const completed = Object.values(progress).reduce((sum, count) => sum + Number(count || 0), 0);
   const overall = totalQuestions ? Math.min(100, Math.round((completed / totalQuestions) * 100)) : 0;
 
+  function applyReleaseUpdate(version = updateVersion) {
+    if (!version) return;
+    const refreshedUrl = new URL(window.location.href);
+    refreshedUrl.searchParams.set('_release', version);
+    window.location.replace(refreshedUrl.href);
+  }
   function goTo(nextPage) {
     const directory = new URL('.', window.location.href).pathname;
     const destination = nextPage === 'admin' ? `${directory}admin.html` : directory;
     if (window.location.pathname !== destination) window.history.pushState({}, '', destination);
     setPage(nextPage); setMobileNav(false); window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  function openPractice(subjectId = 'biology', type = 'all') {
+  function openPractice(subjectId = 'biology', type = 'all', lessonQuestions = []) {
     const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
     const subject = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === bankSubjectId || item.id === bankSubjectId);
     if (!subject || !subject.open || !['biology', 'physics', 'chemistry'].includes(bankSubjectId)) {
@@ -247,6 +319,7 @@ function App() {
     }
     setPracticeSubject(bankSubjectId);
     setPracticeType(type);
+    setPracticeLessonQuestions(lessonQuestions);
     goTo('practice');
     return true;
   }
@@ -270,10 +343,72 @@ function App() {
     else setSubjects((current) => [...current, { ...form, id: `custom-${Date.now()}`, color: 'blue', icon: 'flask', label: 'MÔN HỌC', open: true, source: 'Liên kết do quản trị viên thêm' }]);
     setModal(''); setEditing(null); setToast(editing ? 'Đã lưu thay đổi' : 'Đã thêm môn học');
   }
-  function saveLesson(form) {
-    if (editing) setLessons((current) => current.map((item) => item.id === editing.id ? { ...item, ...form } : item));
-    else setLessons((current) => [{ ...form, id: `lesson-${Date.now()}`, open: true }, ...current]);
-    setModal(''); setEditing(null); setToast(editing ? 'Đã cập nhật bài' : 'Đã tạo bài mới');
+  async function uploadStudyImage(file, folder) {
+    if (!file) return '';
+    if (!file.type.startsWith('image/')) throw new Error('Chỉ chấp nhận tệp hình ảnh.');
+    if (file.size > 5 * 1024 * 1024) throw new Error('Ảnh tối đa 5 MB.');
+    if (!storage || !storageApi || !firestoreAdmin) throw new Error('Chưa bật Firebase Storage hoặc tài khoản chưa có quyền quản trị.');
+    const { ref, uploadBytes, getDownloadURL } = storageApi;
+    const fileId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const imageRef = ref(storage, `study-images/${folder}/${fileId}`);
+    await uploadBytes(imageRef, file, { contentType: file.type, cacheControl: 'public,max-age=31536000,immutable' });
+    return getDownloadURL(imageRef);
+  }
+  async function saveLesson(form) {
+    try {
+      const imageUrl = form.imageFile ? await uploadStudyImage(form.imageFile, 'lessons') : form.imageUrl || '';
+      const questions = await Promise.all((form.questions || []).map(async (question, index) => {
+        const questionImageUrl = question.imageFile ? await uploadStudyImage(question.imageFile, 'lesson-questions') : question.imageUrl || '';
+        const { imageFile, ...questionData } = question;
+        return { ...questionData, id: question.id || `lesson-q-${Date.now()}-${index}`, imageUrl: questionImageUrl };
+      }));
+      const { imageFile, ...lessonData } = form;
+      const saved = { ...lessonData, imageUrl, questions };
+      if (editing) setLessons((current) => current.map((item) => item.id === editing.id ? { ...item, ...saved } : item));
+      else setLessons((current) => [{ ...saved, id: `lesson-${Date.now()}`, open: true }, ...current]);
+      setModal(''); setEditing(null); setToast(editing ? 'Đã cập nhật bài và nội dung' : 'Đã tạo bài cùng nội dung câu hỏi');
+    } catch (error) {
+      setToast(error.message || 'Không thể lưu bài học');
+      throw error;
+    }
+  }
+  async function saveQuestion(question, imageFile) {
+    if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Cần đăng nhập quản trị và kết nối Firestore để lưu câu hỏi.');
+    const { doc, serverTimestamp, setDoc } = firestoreApi;
+    let figure = question.figure || null;
+    if (imageFile) {
+      const imageUrl = await uploadStudyImage(imageFile, 'questions');
+      figure = { kind: 'image', url: imageUrl };
+    } else if (question.imageUrl) {
+      figure = { kind: 'image', url: question.imageUrl };
+    }
+    const { imageUrl, ...questionData } = question;
+    await setDoc(doc(db, 'questionOverrides', question.id), { ...questionData, figure, updatedAt: serverTimestamp() });
+    setToast('Đã lưu câu hỏi; người học sẽ nhận nội dung mới ngay khi kết nối.');
+  }
+  async function reportQuestion(question, reason, details) {
+    if (!db || !firestoreApi) throw new Error('Chức năng báo cáo chưa được kết nối với máy chủ.');
+    const { addDoc, collection, serverTimestamp } = firestoreApi;
+    await addDoc(collection(db, 'questionReports'), {
+      questionId: String(question.id).slice(0, 180),
+      subject: String(question.subject || '').slice(0, 40),
+      topic: String(question.topic || '').slice(0, 180),
+      prompt: String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 1200),
+      reason: String(reason).slice(0, 80),
+      details: String(details || '').slice(0, 1200),
+      status: 'open',
+      createdAt: serverTimestamp(),
+    });
+    setToast('Đã gửi báo cáo câu hỏi cho quản trị viên.');
+  }
+  async function resolveQuestionReport(report, status = 'reviewed', reviewNote = '') {
+    if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Bạn chưa có quyền xử lý báo cáo.');
+    const { doc, serverTimestamp, updateDoc } = firestoreApi;
+    await updateDoc(doc(db, 'questionReports', report.id), { status, reviewNote: String(reviewNote).slice(0, 1000), reviewedAt: serverTimestamp() });
+  }
+  async function archiveQuestion(question) {
+    if (!window.confirm(`Ẩn câu hỏi “${String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 80)}…” khỏi kho luyện tập?`)) return;
+    await saveQuestion({ ...question, deleted: true });
   }
   function removeSubject(subject) {
     if (!window.confirm(`Xóa môn “${subject.title}” khỏi bảng điều khiển?`)) return;
@@ -289,7 +424,20 @@ function App() {
     if (!subject) { setToast('Không tìm thấy môn học của bài này'); return; }
     if (!lesson.open || !subject.open) { setToast('Bài học hoặc môn này đang tạm khóa.'); return; }
     setProgress((current) => ({ ...current, [subject.id]: Math.min(Number(subject.lessons || 0), Number(current[subject.id] || 0) + 1) }));
-    openPractice(subject.id);
+    const bankSubject = ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id;
+    const lessonQuestions = (lesson.questions || []).filter((question) => question.prompt && question.answer).map((question, index) => ({
+      id: question.id || `${lesson.id}-q${index + 1}`,
+      subject: bankSubject,
+      type: 'short',
+      topic: lesson.title,
+      number: index + 1,
+      prompt: question.prompt,
+      sampleAnswer: question.answer,
+      explanation: question.explanation || '',
+      figure: question.imageUrl ? { kind: 'image', url: question.imageUrl } : undefined,
+      rawHtml: false,
+    }));
+    openPractice(subject.id, 'all', lessonQuestions);
   }
   function resetProgress() { if (window.confirm('Đặt lại tiến độ trên thiết bị này?')) { setProgress({}); setToast('Đã đặt lại tiến độ'); } }
 
@@ -333,11 +481,11 @@ function App() {
       </header>
       <div className="page-content">
         {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} onSubjectChange={setPracticeSubject} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
-        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
+        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
       </div>
       <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 266 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
@@ -413,7 +561,7 @@ function SchedulePage({ lessons, subjects, onStart, onAdd, admin }) {
   return <><PageIntro tag="KẾ HOẠCH ÔN TẬP" title={<>Lịch kiểm tra<span className="period">.</span></>} body="Theo dõi những bài luyện tập và bài kiểm tra đang được mở." action={admin && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Tạo bài mới</button>} />
     <div className="schedule-summary"><div><span className="summary-symbol">✳</span><div><small>ĐANG MỞ</small><strong>{openLessons.length} bài</strong></div></div><div className="summary-copy">Bắt đầu bất cứ lúc nào — không cần chờ đến ngày kiểm tra.</div></div>
     <div className="schedule-layout"><div className="schedule-main"><div className="schedule-title"><div><span className="eyebrow section-eyebrow">CÓ THỂ BẮT ĐẦU NGAY</span><h3>Bài đang mở</h3></div><span className="count-chip">{openLessons.length} bài</span></div>
-      {openLessons.length ? <div className="schedule-list">{openLessons.map((lesson) => { const subject = subjects.find((item) => item.id === lesson.subjectId); return <div className="schedule-item" key={lesson.id}><div className={`schedule-subject-icon ${subject?.color || 'blue'}`}><IconFor name={subject?.icon || 'flask'} size={20} /></div><div className="schedule-details"><span className="eyebrow">{subject?.title || 'Môn học'} · {lesson.kind}</span><h3>{lesson.title}</h3><p>{lesson.detail}</p></div><span className="open-pill"><i /> ĐANG MỞ</span><button className="outline-button" onClick={() => onStart(lesson)}>Bắt đầu <ArrowRight size={15} /></button></div>; })}</div> : <EmptyNotice text="Hiện chưa có bài nào đang mở. Quản trị viên có thể thêm bài mới." />}
+      {openLessons.length ? <div className="schedule-list">{openLessons.map((lesson) => { const subject = subjects.find((item) => item.id === lesson.subjectId); return <div className="schedule-item" key={lesson.id}><div className={`schedule-subject-icon ${subject?.color || 'blue'}`}><IconFor name={subject?.icon || 'flask'} size={20} /></div><div className="schedule-details">{lesson.imageUrl && <img className="lesson-cover-thumb" src={lesson.imageUrl} alt="" loading="lazy" />}<span className="eyebrow">{subject?.title || 'Môn học'} · {lesson.kind}</span><h3>{lesson.title}</h3><p>{lesson.detail}</p>{(lesson.questions || []).length > 0 && <small>{lesson.questions.length} câu hỏi có lời giải</small>}</div><span className="open-pill"><i /> ĐANG MỞ</span><button className="outline-button" onClick={() => onStart(lesson)}>Bắt đầu <ArrowRight size={15} /></button></div>; })}</div> : <EmptyNotice text="Hiện chưa có bài nào đang mở. Quản trị viên có thể thêm bài mới." />}
       {closedLessons.length > 0 && <><div className="schedule-title later-title"><div><span className="eyebrow section-eyebrow">LƯU TRỮ</span><h3>Bài tạm đóng</h3></div></div><div className="schedule-list">{closedLessons.map((lesson) => <div className="schedule-item muted-item" key={lesson.id}><div className="schedule-subject-icon gray"><BookOpen size={20} /></div><div className="schedule-details"><span className="eyebrow">{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Môn học'} · {lesson.kind}</span><h3>{lesson.title}</h3><p>{lesson.detail}</p></div><span className="closed-label">Tạm đóng</span></div>)}</div></>}
     </div><aside className="schedule-aside"><span className="aside-sticker">✎</span><span className="eyebrow">GÓC GHI CHÚ</span><h3>Nhịp học<br />của riêng bạn.</h3><p>Hãy chia bài lớn thành những phần nhỏ. Mỗi lần hoàn thành một phần, bạn đã tiến gần hơn đến mục tiêu.</p><div className="aside-rule" /><div className="aside-tip"><span>01</span> Bắt đầu từ chủ đề bạn thấy thú vị.</div><div className="aside-tip"><span>02</span> Làm đều, không cần học dồn.</div></aside></div>
   </>;
@@ -427,7 +575,12 @@ function StatsPage({ subjects, progress, completed, overall, onReset }) {
   </>;
 }
 
-function AdminPage({ subjects, lessons, syncStatus, onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson, onToggleSubject, onToggleLesson, onAddSubject, onAddLesson }) {
+function AdminPage({
+  subjects, lessons, syncStatus, questionOverrides, questionReports, cloudError,
+  onSaveQuestion, onArchiveQuestion, onResolveReport,
+  onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson,
+  onToggleSubject, onToggleLesson, onAddSubject, onAddLesson,
+}) {
   const [tab, setTab] = useState('subjects');
   const statusLabels = { connecting: 'ĐANG KẾT NỐI', saving: 'ĐANG LƯU…', synced: 'ĐÃ ĐỒNG BỘ', offline: 'ĐANG NGOẠI TUYẾN', error: 'LỖI ĐỒNG BỘ', local: 'CHỈ TRÊN THIẾT BỊ', missing: 'CHƯA CÓ DỮ LIỆU CLOUD' };
   const syncMessage = syncStatus === 'synced'
@@ -439,12 +592,51 @@ function AdminPage({ subjects, lessons, syncStatus, onEditSubject, onEditLesson,
         : syncStatus === 'missing'
           ? 'Chưa có dữ liệu cloud hoặc tài khoản này chưa có quyền quản trị Firestore. Hiện nội dung chỉ nằm trên thiết bị.'
           : 'Đang chạy chế độ localStorage: các tab cùng trình duyệt cập nhật tức thì, nhưng thiết bị/người dùng khác không nhận thay đổi. Cần cấu hình Firestore để bật đồng bộ cloud.';
-  return <><PageIntro tag="KHÔNG GIAN QUẢN LÝ" title={<>Bảng quản trị<span className="period">.</span></>} body="Quản lý môn học, liên kết nguồn, trạng thái mở bài và lịch kiểm tra." action={<div className="admin-status-stack"><span className="admin-secure"><ShieldCheck size={15} /> CHỈ QUẢN TRỊ VIÊN</span><span className={`admin-sync-badge ${syncStatus}`}><i />{statusLabels[syncStatus] || statusLabels.local}</span></div>} />
-    <div className="admin-callout"><span><Settings2 size={17} /></span><div><b>{syncStatus === 'synced' ? 'Đồng bộ trực tiếp đang hoạt động' : 'Trạng thái đồng bộ'}</b><small>{syncMessage} Trạng thái khóa ở website tĩnh vẫn là điều khiển giao diện, không bảo vệ câu hỏi khỏi tải xuống.</small></div></div>
-    <div className="admin-tabs"><button className={tab === 'subjects' ? 'active' : ''} onClick={() => setTab('subjects')}>Môn học <span>{subjects.length}</span></button><button className={tab === 'lessons' ? 'active' : ''} onClick={() => setTab('lessons')}>Bài học & kiểm tra <span>{lessons.length}</span></button></div>
-    {tab === 'subjects' ? <><div className="admin-table-head"><div><span className="eyebrow section-eyebrow">DANH SÁCH LIÊN KẾT</span><h3>Các môn học</h3></div><button className="primary-button" onClick={onAddSubject}><Plus size={16} /> Thêm môn học</button></div><div className="admin-list">{subjects.map((subject) => <div className="admin-row" key={subject.id}><span className={`admin-row-icon ${subject.color}`}><IconFor name={subject.icon} size={19} /></span><div className="admin-row-main"><strong>{subject.title}</strong><small>{subject.source || subject.url}</small></div><span className="admin-count">{subject.lessons} câu</span><button className={`switch ${subject.open ? 'on' : ''}`} onClick={() => onToggleSubject(subject)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditSubject(subject)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveSubject(subject)} title="Xóa"><Trash2 size={15} /></button></div>)}</div></> : <><div className="admin-table-head"><div><span className="eyebrow section-eyebrow">BÀI ĐANG HIỂN THỊ</span><h3>Lịch bài học & kiểm tra</h3></div><button className="primary-button" onClick={onAddLesson}><Plus size={16} /> Tạo bài mới</button></div><div className="admin-list">{lessons.map((lesson) => <div className="admin-row" key={lesson.id}><span className={`admin-row-icon ${subjects.find((item) => item.id === lesson.subjectId)?.color || 'blue'}`}><CalendarDays size={18} /></span><div className="admin-row-main"><strong>{lesson.title}</strong><small>{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Chưa chọn môn'} · {lesson.kind}</small></div><span className={`status-label ${lesson.open ? 'active' : ''}`}>{lesson.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span><button className={`switch ${lesson.open ? 'on' : ''}`} onClick={() => onToggleLesson(lesson)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditLesson(lesson)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveLesson(lesson)} title="Xóa"><Trash2 size={15} /></button></div>)}</div></>}
-    <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Đã ghi nhận trên Firestore; các thiết bị đang mở sẽ tự nhận thay đổi.' : 'Thay đổi được lưu cục bộ và đồng bộ giữa các tab cùng trình duyệt; thiết bị khác chưa nhận được cho đến khi Firestore kết nối thành công.'}</div>
+  const pendingReports = questionReports.filter((report) => report.status === 'open').length;
+  return <>
+    <PageIntro tag="KHÔNG GIAN QUẢN LÝ" title={<>Bảng quản trị<span className="period">.</span></>} body="Quản lý môn học, bài học, ngân hàng câu hỏi và báo cáo của người học." action={<div className="admin-status-stack"><span className="admin-secure"><ShieldCheck size={15} /> CHỈ QUẢN TRỊ VIÊN</span><span className={`admin-sync-badge ${syncStatus}`}><i />{statusLabels[syncStatus] || statusLabels.local}</span></div>} />
+    <div className="admin-callout"><span><Settings2 size={17} /></span><div><b>{syncStatus === 'synced' ? 'Đồng bộ trực tiếp đang hoạt động' : 'Trạng thái đồng bộ'}</b><small>{syncMessage} {cloudError && <strong className="admin-cloud-error">{cloudError}</strong>}</small></div></div>
+    <div className="admin-tabs admin-tabs-wrap">
+      <button className={tab === 'subjects' ? 'active' : ''} onClick={() => setTab('subjects')}>Môn học <span>{subjects.length}</span></button>
+      <button className={tab === 'lessons' ? 'active' : ''} onClick={() => setTab('lessons')}>Bài học <span>{lessons.length}</span></button>
+      <button className={tab === 'questions' ? 'active' : ''} onClick={() => setTab('questions')}>Câu hỏi & đáp án</button>
+      <button className={tab === 'reports' ? 'active' : ''} onClick={() => setTab('reports')}>Báo cáo lỗi <span>{pendingReports}</span></button>
+    </div>
+    {tab === 'subjects' && <>
+      <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">DANH SÁCH LIÊN KẾT</span><h3>Các môn học</h3></div><button className="primary-button" onClick={onAddSubject}><Plus size={16} /> Thêm môn học</button></div>
+      <div className="admin-list">{subjects.map((subject) => <div className="admin-row" key={subject.id}><span className={`admin-row-icon ${subject.color}`}><IconFor name={subject.icon} size={19} /></span><div className="admin-row-main"><strong>{subject.title}</strong><small>{subject.source || subject.url}</small></div><span className="admin-count">{subject.lessons} câu</span><button className={`switch ${subject.open ? 'on' : ''}`} onClick={() => onToggleSubject(subject)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditSubject(subject)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveSubject(subject)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
+    </>}
+    {tab === 'lessons' && <>
+      <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">BÀI ĐANG HIỂN THỊ</span><h3>Lịch bài học & kiểm tra</h3></div><button className="primary-button" onClick={onAddLesson}><Plus size={16} /> Tạo bài mới</button></div>
+      <div className="admin-list">{lessons.map((lesson) => <div className="admin-row" key={lesson.id}><span className={`admin-row-icon ${subjects.find((item) => item.id === lesson.subjectId)?.color || 'blue'}`}><CalendarDays size={18} /></span><div className="admin-row-main"><strong>{lesson.title}</strong><small>{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Chưa chọn môn'} · {lesson.kind} · {(lesson.questions || []).length} câu</small></div><span className={`status-label ${lesson.open ? 'active' : ''}`}>{lesson.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span><button className={`switch ${lesson.open ? 'on' : ''}`} onClick={() => onToggleLesson(lesson)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditLesson(lesson)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveLesson(lesson)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
+    </>}
+    {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage overrides={questionOverrides} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} cloudError={cloudError} /></Suspense>}
+    {tab === 'reports' && <QuestionReportsPanel reports={questionReports} onResolve={onResolveReport} />}
+    <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Dữ liệu chính đã đồng bộ lên Firestore. Câu hỏi và báo cáo cũng cần Firestore Rules được triển khai.' : 'Thay đổi cục bộ có thể không xuất hiện trên thiết bị khác cho tới khi Firebase/Firestore đã kết nối và báo “Đã đồng bộ”.'}</div>
   </>;
+}
+
+function QuestionReportsPanel({ reports, onResolve }) {
+  const [savingId, setSavingId] = useState('');
+  const [error, setError] = useState('');
+  async function update(report, status, note) {
+    setSavingId(report.id); setError('');
+    try { await onResolve(report, status, note); }
+    catch (saveError) { setError(saveError.message || 'Không thể cập nhật báo cáo.'); }
+    finally { setSavingId(''); }
+  }
+  if (!reports.length) return <div className="empty-panel"><Flag size={25} /><h3>Chưa có báo cáo</h3><p>Báo cáo học sinh gửi sẽ xuất hiện tại đây khi Firestore được bật.</p></div>;
+  return <section className="report-review-list"><div className="admin-table-head"><div><span className="eyebrow section-eyebrow">TIẾP NHẬN TỪ NGƯỜI HỌC</span><h3>{reports.filter((report) => report.status === 'open').length} báo cáo cần xem</h3></div></div>{error && <p className="admin-cloud-error">{error}</p>}{reports.map((report) => <ReportReviewCard key={report.id} report={report} saving={savingId === report.id} onUpdate={update} />)}</section>;
+}
+
+function ReportReviewCard({ report, saving, onUpdate }) {
+  const [note, setNote] = useState(report.reviewNote || '');
+  return <article className={`report-review-card ${report.status === 'open' ? 'needs-review' : ''}`}>
+    <div className="report-review-head"><span className={`status-label ${report.status === 'open' ? '' : 'active'}`}>{report.status === 'open' ? 'CHỜ XEM XÉT' : 'ĐÃ XEM XÉT'}</span><span>{report.subject} · {report.topic}</span><time>{report.createdAt?.toDate?.().toLocaleString('vi-VN') || 'Vừa gửi'}</time></div>
+    <h3>{report.reason || 'Báo cáo câu hỏi'}</h3><p className="report-question-copy">{report.prompt}</p>{report.details && <p className="report-details"><b>Ghi chú:</b> {report.details}</p>}
+    <label className="report-review-note">Ghi chú xử lý<textarea rows="2" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ví dụ: Đã sửa đáp án và giải thích…" /></label>
+    <div className="report-review-actions"><button className="outline-button" disabled={saving} onClick={() => onUpdate(report, report.status === 'open' ? 'reviewed' : 'open', note)}>{saving ? 'Đang lưu…' : report.status === 'open' ? 'Đánh dấu đã xem' : 'Mở lại báo cáo'}</button></div>
+  </article>;
 }
 
 function PageIntro({ tag, title, body, action }) { return <div className="page-intro"><div><span className="eyebrow section-eyebrow">{tag}</span><h1>{title}</h1><p>{body}</p></div>{action && <div className="intro-action">{action}</div>}</div>; }
@@ -462,10 +654,49 @@ function SubjectModal({ subject, onClose, onSave }) {
   return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><form className="form-modal modal-card" onSubmit={submit}><div className="modal-heading"><div><span className="eyebrow">THƯ VIỆN MÔN HỌC</span><h2>{subject ? 'Chỉnh sửa môn học' : 'Thêm môn học'}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button></div><label>Tên môn học<input required value={form.title} onChange={(e) => update('title', e.target.value)} placeholder="Ví dụ: Sinh học" /></label><label>Tên hiển thị / lớp<input value={form.subtitle} onChange={(e) => update('subtitle', e.target.value)} placeholder="Sinh học 11 · Học kỳ I" /></label><label>Mô tả ngắn<textarea value={form.description} onChange={(e) => update('description', e.target.value)} placeholder="Nội dung ôn tập..." rows="2" /></label><label>Liên kết trang ôn tập<input type="url" required value={form.url} onChange={(e) => update('url', e.target.value)} placeholder="https://..." /></label><div className="form-row"><label>Số câu hỏi<input type="number" min="0" value={form.lessons} onChange={(e) => update('lessons', e.target.value)} /></label><label>Số chủ đề<input value={form.chapters} onChange={(e) => update('chapters', e.target.value)} placeholder="5 chuyên đề" /></label></div><label className="form-check"><input type="checkbox" checked={form.open} onChange={(e) => update('open', e.target.checked)} /> Cho phép học sinh truy cập môn này</label><div className="form-actions"><button type="button" className="cancel-button" onClick={onClose}>Hủy</button><button type="submit" className="primary-button">{subject ? 'Lưu thay đổi' : 'Thêm môn học'} <ArrowRight size={15} /></button></div></form></div>;
 }
 
+function ImagePreview({ file, src, alt }) {
+  const [preview, setPreview] = useState(src || '');
+  useEffect(() => {
+    if (!file) { setPreview(src || ''); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file, src]);
+  return preview ? <img className="question-image-preview" src={preview} alt={alt} /> : null;
+}
+
 function LessonModal({ lesson, subjects, onClose, onSave }) {
-  const [form, setForm] = useState(() => ({ title: lesson?.title || '', subjectId: lesson?.subjectId || subjects[0]?.id || '', detail: lesson?.detail || '', kind: lesson?.kind || 'Bài kiểm tra', open: lesson?.open ?? true }));
+  const [form, setForm] = useState(() => ({
+    title: lesson?.title || '', subjectId: lesson?.subjectId || subjects[0]?.id || '',
+    detail: lesson?.detail || '', kind: lesson?.kind || 'Bài kiểm tra',
+    open: lesson?.open ?? true, imageUrl: lesson?.imageUrl || '', imageFile: null,
+    questions: (lesson?.questions || []).map((question) => ({ ...question, imageFile: null })),
+  }));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><form className="form-modal modal-card" onSubmit={(event) => { event.preventDefault(); onSave(form); }}><div className="modal-heading"><div><span className="eyebrow">LỊCH ÔN TẬP</span><h2>{lesson ? 'Chỉnh sửa bài' : 'Tạo bài học / kiểm tra'}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button></div><label>Tên bài học<input required value={form.title} onChange={(e) => update('title', e.target.value)} placeholder="Tên bài hoặc bài kiểm tra" /></label><label>Môn học<select value={form.subjectId} onChange={(e) => update('subjectId', e.target.value)}>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.title}</option>)}</select></label><label>Mô tả / số câu<input value={form.detail} onChange={(e) => update('detail', e.target.value)} placeholder="Ví dụ: Chương 1 · 20 câu" /></label><label>Loại bài<select value={form.kind} onChange={(e) => update('kind', e.target.value)}><option>Bài học</option><option>Luyện tập</option><option>Bài kiểm tra</option></select></label><label className="form-check"><input type="checkbox" checked={form.open} onChange={(e) => update('open', e.target.checked)} /> Mở bài ngay sau khi lưu</label><div className="form-actions"><button type="button" className="cancel-button" onClick={onClose}>Hủy</button><button type="submit" className="primary-button">{lesson ? 'Lưu thay đổi' : 'Tạo bài'} <ArrowRight size={15} /></button></div></form></div>;
+  const updateQuestion = (index, key, value) => setForm((current) => ({ ...current, questions: current.questions.map((question, i) => i === index ? { ...question, [key]: value } : question) }));
+  async function submit(event) {
+    event.preventDefault(); setSaving(true); setError('');
+    try { await onSave(form); }
+    catch (saveError) { setError(saveError.message || 'Không thể lưu bài học.'); }
+    finally { setSaving(false); }
+  }
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !saving && onClose()}><form className="form-modal lesson-editor modal-card" onSubmit={submit}>
+    <div className="modal-heading"><div><span className="eyebrow">LỊCH ÔN TẬP</span><h2>{lesson ? 'Chỉnh sửa bài' : 'Tạo bài học / kiểm tra'}</h2></div><button type="button" className="modal-close" onClick={onClose} aria-label="Đóng" disabled={saving}><X size={19} /></button></div>
+    <label>Tên bài học<input required value={form.title} onChange={(event) => update('title', event.target.value)} placeholder="Tên bài hoặc bài kiểm tra" /></label>
+    <label>Môn học<select value={form.subjectId} onChange={(event) => update('subjectId', event.target.value)}>{subjects.map((subject) => <option value={subject.id} key={subject.id}>{subject.title}</option>)}</select></label>
+    <label>Mô tả / số câu<input value={form.detail} onChange={(event) => update('detail', event.target.value)} placeholder="Ví dụ: Chương 1 · 20 câu" /></label>
+    <label>Loại bài<select value={form.kind} onChange={(event) => update('kind', event.target.value)}><option>Bài học</option><option>Luyện tập</option><option>Bài kiểm tra</option></select></label>
+    <fieldset className="question-editor-fieldset"><legend>Ảnh bìa bài học</legend><ImagePreview file={form.imageFile} src={form.imageUrl} alt="Ảnh bìa bài học" /><label className="image-picker"><ImagePlus size={17} /> Chọn ảnh từ thiết bị<input type="file" accept="image/*" onChange={(event) => update('imageFile', event.target.files?.[0] || null)} /></label><small>Ảnh tối đa 5 MB. Bật Firebase Storage để học sinh xem ảnh trên thiết bị khác.</small>{form.imageUrl && <button type="button" className="text-link" onClick={() => { update('imageUrl', ''); update('imageFile', null); }}>Gỡ ảnh bìa</button>}</fieldset>
+    <fieldset className="lesson-questions-fieldset"><legend>Câu hỏi và đáp án trong bài ({form.questions.length})</legend><p>Thêm câu hỏi dạng tự luận ngắn. Đáp án tham khảo sẽ hiện cho người học sau khi họ chọn xem đáp án.</p>
+      {form.questions.map((question, index) => <article className="lesson-question-editor" key={question.id || index}><div className="lesson-question-editor-head"><b>Câu {index + 1}</b><button type="button" className="row-action danger" onClick={() => update('questions', form.questions.filter((_, i) => i !== index))}><Trash2 size={14} /> Xóa</button></div><label>Nội dung câu hỏi<textarea required rows="3" value={question.prompt || ''} onChange={(event) => updateQuestion(index, 'prompt', event.target.value)} placeholder="Nhập nội dung câu hỏi…" /></label><label>Đáp án tham khảo<textarea required rows="3" value={question.answer || ''} onChange={(event) => updateQuestion(index, 'answer', event.target.value)} placeholder="Nhập đáp án…" /></label><label>Giải thích thêm<textarea rows="2" value={question.explanation || ''} onChange={(event) => updateQuestion(index, 'explanation', event.target.value)} placeholder="Không bắt buộc" /></label><label className="image-picker"><ImagePlus size={16} /> Thêm hình cho câu này<input type="file" accept="image/*" onChange={(event) => updateQuestion(index, 'imageFile', event.target.files?.[0] || null)} /></label><ImagePreview file={question.imageFile} src={question.imageUrl} alt="Ảnh câu hỏi" /></article>)}
+      <button type="button" className="outline-button add-lesson-question" onClick={() => update('questions', [...form.questions, { prompt: '', answer: '', explanation: '', imageUrl: '', imageFile: null }])}><Plus size={15} /> Thêm câu hỏi và đáp án</button>
+    </fieldset>
+    <label className="form-check"><input type="checkbox" checked={form.open} onChange={(event) => update('open', event.target.checked)} /> Mở bài ngay sau khi lưu</label>
+    {error && <div className="auth-error">{error}</div>}
+    <div className="form-actions"><button type="button" className="cancel-button" onClick={onClose} disabled={saving}>Hủy</button><button type="submit" className="primary-button" disabled={saving}>{saving ? 'Đang tải ảnh và lưu…' : lesson ? 'Lưu thay đổi' : 'Tạo bài'} <ArrowRight size={15} /></button></div>
+  </form></div>;
 }
 
 export default App;
