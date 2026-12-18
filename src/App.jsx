@@ -27,19 +27,26 @@ const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@example.com').to
 function readStore(key, fallback) {
   try { const value = JSON.parse(localStorage.getItem(key)); return value ?? fallback; } catch { return fallback; }
 }
-function useSyncedLocalState(key, fallback) {
-  const [value, setValue] = useState(() => readStore(key, fallback));
+function normalizeRecords(value, fallback, requiredFields) {
+  if (!Array.isArray(value)) return fallback;
+  return value.filter((item) => item && typeof item === 'object' && !Array.isArray(item) && requiredFields.every((field) => typeof item[field] === 'string'));
+}
+function normalizeSubjects(value) { return normalizeRecords(value, subjectDefaults, ['id', 'title']); }
+function normalizeLessons(value) { return normalizeRecords(value, seedLessons, ['id', 'subjectId', 'title']); }
+function normalizeProgress(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+function useSyncedLocalState(key, fallback, normalize) {
+  const [value, setValue] = useState(() => normalize(readStore(key, fallback)));
 
   useEffect(() => {
     function syncFromOtherTab(event) {
       if (event.key !== key) return;
       let next = fallback;
-      try { next = event.newValue === null ? fallback : JSON.parse(event.newValue); } catch { return; }
+      try { next = normalize(event.newValue === null ? fallback : JSON.parse(event.newValue)); } catch { return; }
       setValue((current) => JSON.stringify(current) === JSON.stringify(next) ? current : next);
     }
     window.addEventListener('storage', syncFromOtherTab);
     return () => window.removeEventListener('storage', syncFromOtherTab);
-  }, [key]);
+  }, [key, normalize]);
 
   useEffect(() => {
     try {
@@ -89,9 +96,9 @@ function useFirebaseAuth() {
 }
 
 function App() {
-  const [subjects, setSubjects] = useSyncedLocalState(SUBJECTS_KEY, subjectDefaults);
-  const [lessons, setLessons] = useSyncedLocalState(LESSONS_KEY, seedLessons);
-  const [progress, setProgress] = useSyncedLocalState(PROGRESS_KEY, {});
+  const [subjects, setSubjects] = useSyncedLocalState(SUBJECTS_KEY, subjectDefaults, normalizeSubjects);
+  const [lessons, setLessons] = useSyncedLocalState(LESSONS_KEY, seedLessons, normalizeLessons);
+  const [progress, setProgress] = useSyncedLocalState(PROGRESS_KEY, {}, normalizeProgress);
   const [page, setPage] = useState(() => window.location.pathname.endsWith('/admin.html') ? 'admin' : 'home');
   const [practiceSubject, setPracticeSubject] = useState('biology');
   const [practiceType, setPracticeType] = useState('all');
@@ -153,8 +160,8 @@ function App() {
       }
 
       const data = snapshot.data();
-      const nextSubjects = Array.isArray(data.subjects) ? data.subjects : subjectDefaults;
-      const nextLessons = Array.isArray(data.lessons) ? data.lessons : seedLessons;
+      const nextSubjects = normalizeSubjects(data.subjects);
+      const nextLessons = normalizeLessons(data.lessons);
       const signature = contentSignature(nextSubjects, nextLessons);
       remoteSignature.current = signature;
       setSubjects((current) => JSON.stringify(current) === JSON.stringify(nextSubjects) ? current : nextSubjects);
