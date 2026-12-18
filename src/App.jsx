@@ -24,6 +24,7 @@ const SUBJECTS_KEY = 'ontap-hub-subjects-v1';
 const LESSONS_KEY = 'ontap-hub-lessons-v1';
 const PROGRESS_KEY = 'ontap-hub-progress-v1';
 const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@example.com').toLowerCase();
+const USE_REALTIME_REPORTS = Boolean(import.meta.env.VITE_FIREBASE_DATABASE_URL);
 
 function readStore(key, fallback) {
   try { const value = JSON.parse(localStorage.getItem(key)); return value ?? fallback; } catch { return fallback; }
@@ -73,6 +74,8 @@ function useFirebaseAuth() {
   const [firestoreApi, setFirestoreApi] = useState(null);
   const [storage, setStorage] = useState(null);
   const [storageApi, setStorageApi] = useState(null);
+  const [realtimeDb, setRealtimeDb] = useState(null);
+  const [realtimeApi, setRealtimeApi] = useState(null);
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -83,6 +86,7 @@ function useFirebaseAuth() {
       projectId: env.VITE_FIREBASE_PROJECT_ID,
       appId: env.VITE_FIREBASE_APP_ID,
       storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || undefined,
+      databaseURL: env.VITE_FIREBASE_DATABASE_URL || undefined,
     };
     if ([config.apiKey, config.authDomain, config.projectId, config.appId].some((item) => !item)) { setReady(true); return; }
     try {
@@ -100,6 +104,12 @@ function useFirebaseAuth() {
         setDb(firestoreDb);
         setFirestoreApi(firestore);
       }).catch((error) => { console.error('Firestore SDK failed to load', error); });
+      if (config.databaseURL) {
+        import('@firebase/database').then((databaseModule) => {
+          setRealtimeDb(databaseModule.getDatabase(app, config.databaseURL));
+          setRealtimeApi(databaseModule);
+        }).catch((error) => { console.error('Realtime Database SDK failed to load', error); });
+      }
       if (config.storageBucket) {
         import('@firebase/storage').then((storageModule) => {
           setStorage(storageModule.getStorage(app));
@@ -109,7 +119,7 @@ function useFirebaseAuth() {
       return onAuthStateChanged(firebaseAuth, (currentUser) => { setUser(currentUser); setReady(true); });
     } catch (error) { console.error('Firebase init failed', error); setReady(true); }
   }, []);
-  return { auth, db, firestoreApi, storage, storageApi, user, setUser, ready };
+  return { auth, db, firestoreApi, storage, storageApi, realtimeDb, realtimeApi, user, setUser, ready };
 }
 
 function App() {
@@ -137,7 +147,7 @@ function App() {
   const remoteSignature = useRef(null);
   const remoteListening = useRef(false);
   const writeSequence = useRef(0);
-  const { auth, db, firestoreApi, storage, storageApi, user, setUser, ready: authReady } = useFirebaseAuth();
+  const { auth, db, firestoreApi, storage, storageApi, realtimeDb, realtimeApi, user, setUser, ready: authReady } = useFirebaseAuth();
   const admin = user?.email?.toLowerCase() === ADMIN_EMAIL || user?.email === 'preview@ontap.local';
   const firestoreAdmin = user?.email?.toLowerCase() === ADMIN_EMAIL && user?.emailVerified === true;
 
@@ -263,7 +273,20 @@ function App() {
   }, [db, firestoreApi, page, firestoreAdmin, practiceSubject, practiceLessonQuestions.length]);
 
   useEffect(() => {
-    if (!firestoreAdmin || !db || !firestoreApi) { setQuestionReports([]); return; }
+    if (!firestoreAdmin || (USE_REALTIME_REPORTS && (!realtimeDb || !realtimeApi))) { setQuestionReports([]); return; }
+    if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
+      const { ref, query, orderByChild, limitToLast, onValue } = realtimeApi;
+      const latestReports = query(ref(realtimeDb, 'questionReports'), orderByChild('createdAt'), limitToLast(100));
+      return onValue(latestReports, (snapshot) => {
+        const values = snapshot.val() || {};
+        const entries = Object.entries(values).map(([id, data]) => ({ ...data, id })).reverse();
+        setQuestionReports(entries);
+      }, (error) => {
+        console.error('Realtime Database reports listener failed', error);
+        setCloudContentError('Không đọc được báo cáo từ Realtime Database. Kiểm tra Database Rules và URL database.');
+      });
+    }
+    if (!db || !firestoreApi) { setQuestionReports([]); return; }
     const { collection, limit, onSnapshot, orderBy, query } = firestoreApi;
     const latestReports = query(collection(db, 'questionReports'), orderBy('createdAt', 'desc'), limit(100));
     return onSnapshot(latestReports, (snapshot) => {
@@ -273,7 +296,7 @@ function App() {
       console.error('Question report listener failed', error);
       setCloudContentError('Không đọc được báo cáo. Kiểm tra quyền quản trị trong Firestore Rules.');
     });
-  }, [db, firestoreApi, firestoreAdmin]);
+  }, [db, firestoreApi, firestoreAdmin, realtimeDb, realtimeApi]);
 
   useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(''), 2800); return () => clearTimeout(timer); }, [toast]);
   useEffect(() => {
@@ -398,22 +421,31 @@ function App() {
     setToast('Đã lưu câu hỏi; người học sẽ nhận nội dung mới ngay khi kết nối.');
   }
   async function reportQuestion(question, reason, details) {
-    if (!db || !firestoreApi) throw new Error('Chức năng báo cáo chưa kết nối Firestore. Cần cấu hình Firebase web app và tải lại trang.');
-    const { addDoc, collection, serverTimestamp } = firestoreApi;
+    const report = {
+      questionId: String(question.id).slice(0, 180),
+      subject: String(question.subject || '').slice(0, 40),
+      topic: String(question.topic || '').slice(0, 180),
+      prompt: String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 1200),
+      reason: String(reason).slice(0, 80),
+      details: String(details || '').slice(0, 1200),
+      status: 'open',
+    };
     let timer;
     try {
-      // addDoc chỉ hoàn tất khi máy chủ xác nhận; nếu mất kết nối nó treo mãi, nên đặt giới hạn thời gian.
+      const submit = async () => {
+        if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
+          const { ref, push, set, serverTimestamp } = realtimeApi;
+          const reportRef = push(ref(realtimeDb, 'questionReports'));
+          await set(reportRef, { ...report, createdAt: serverTimestamp() });
+        } else if (!USE_REALTIME_REPORTS && db && firestoreApi) {
+          const { addDoc, collection, serverTimestamp } = firestoreApi;
+          await addDoc(collection(db, 'questionReports'), { ...report, createdAt: serverTimestamp() });
+        } else {
+          throw new Error('Chưa kết nối dịch vụ nhận báo cáo. Cấu hình Firebase Realtime Database URL để gửi báo cáo trực tiếp.');
+        }
+      };
       await Promise.race([
-        addDoc(collection(db, 'questionReports'), {
-          questionId: String(question.id).slice(0, 180),
-          subject: String(question.subject || '').slice(0, 40),
-          topic: String(question.topic || '').slice(0, 180),
-          prompt: String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 1200),
-          reason: String(reason).slice(0, 80),
-          details: String(details || '').slice(0, 1200),
-          status: 'open',
-          createdAt: serverTimestamp(),
-        }),
+        submit(),
         new Promise((_, reject) => {
           timer = setTimeout(() => reject(Object.assign(new Error('timeout'), { code: 'deadline-exceeded' })), 15000);
         }),
@@ -423,26 +455,33 @@ function App() {
       const code = String(error?.code || '').toLowerCase();
       const message = String(error?.message || '').toLowerCase();
       if (code.includes('resource-exhausted') || message.includes('quota exceeded') || message.includes('quota-exceeded')) {
-        throw new Error('Firebase Firestore đã hết hạn mức sử dụng (resource-exhausted). Báo cáo chưa được xác nhận là đã gửi. Kiểm tra Firebase Console → Firestore Database → Usage/Billing; chờ hạn mức miễn phí được làm mới hoặc nâng cấp billing. Tránh bấm gửi lặp liên tục trong khi lỗi này còn xuất hiện.');
+        throw new Error('Dịch vụ nhận báo cáo đã hết hạn mức (resource-exhausted). Báo cáo chưa được xác nhận là đã gửi. Kiểm tra Firebase Console → Realtime Database hoặc Firestore → Usage/Billing; chờ quota miễn phí được làm mới hoặc dùng backend khác. Tránh gửi lặp liên tục.');
       }
       if (message.includes('timeout') || message.includes('timed out') || code.includes('deadline-exceeded')) {
-        throw new Error('Firestore chưa phản hồi xác nhận trước thời gian chờ. Kiểm tra Firebase Console → Firestore Database → Usage/Billing; nếu console báo resource-exhausted/quota exceeded thì cần đợi quota reset hoặc bật billing. Chưa thể xác nhận báo cáo đã được lưu, nên đừng gửi lặp liên tục.');
+        throw new Error('Database chưa xác nhận báo cáo trong 15 giây. Kiểm tra kết nối và Usage/Billing; nếu Firebase Console báo resource-exhausted thì chờ quota được làm mới. Chưa thể xác nhận báo cáo đã lưu; không gửi lặp liên tục.');
       }
-      if (code.includes('permission-denied')) {
-        throw new Error('Firebase từ chối quyền ghi (permission-denied). Rules của Firestore chưa được triển khai hoặc đang chặn collection questionReports. Triển khai trong đúng project bằng: npx firebase-tools deploy --only firestore:rules --project <PROJECT_ID>. Sau đó tải lại trang và gửi lại; báo cáo lần này chưa được ghi.');
+      if (code.includes('permission-denied') || code.includes('permission_denied')) {
+        const rulesTarget = USE_REALTIME_REPORTS ? 'database' : 'firestore:rules';
+        const rulesFile = USE_REALTIME_REPORTS ? 'database.rules.json' : 'firestore.rules';
+        throw new Error(`Firebase từ chối quyền ghi (${code}). Kiểm tra Rules trong ${rulesFile}; triển khai bằng: npx firebase-tools deploy --only ${rulesTarget} --project <PROJECT_ID>. Báo cáo lần này chưa được gửi.`);
       }
-      if (code.includes('unauthenticated')) throw new Error('Phiên kết nối Firebase đã hết hạn. Hãy tải lại trang rồi gửi lại báo cáo.');
-      if (code.includes('unavailable') || code.includes('network')) throw new Error('Không kết nối được Firestore. Kiểm tra mạng rồi thử gửi lại.');
-      if (code.includes('deadline-exceeded')) throw new Error('Không nhận được phản hồi từ Firestore sau 15 giây. Kiểm tra mạng, Project ID trong cấu hình Firebase và việc đã triển khai Firestore Rules, rồi thử gửi lại.');
-      if (code.includes('invalid-argument')) throw new Error('Dữ liệu báo cáo không hợp lệ. Hãy tải lại trang để nhận phiên bản mới rồi thử lại.');
-      throw new Error(`Không gửi được báo cáo${code ? ` (${code})` : ''}. Kiểm tra Firestore Rules và kết nối Firebase, sau đó thử lại.`);
+      if (code.includes('unauthenticated')) throw new Error('Phiên kết nối Firebase đã hết hạn. Tải lại trang rồi gửi lại báo cáo.');
+      if (code.includes('unavailable') || code.includes('network')) throw new Error('Không kết nối được dịch vụ database. Kiểm tra mạng rồi thử lại.');
+      if (code.includes('invalid-argument')) throw new Error('Dữ liệu báo cáo không hợp lệ. Tải lại trang để nhận phiên bản mới rồi thử lại.');
+      throw new Error(`Không gửi được báo cáo${code ? ` (${code})` : ''}. Kiểm tra Firebase Database Rules và kết nối.`);
     } finally {
       clearTimeout(timer);
     }
     setToast('Đã gửi báo cáo câu hỏi cho quản trị viên.');
   }
   async function resolveQuestionReport(report, status = 'reviewed', reviewNote = '') {
-    if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Bạn chưa có quyền xử lý báo cáo.');
+    if (!firestoreAdmin) throw new Error('Bạn chưa có quyền xử lý báo cáo.');
+    if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
+      const { ref, serverTimestamp, update } = realtimeApi;
+      await update(ref(realtimeDb, `questionReports/${report.id}`), { status, reviewNote: String(reviewNote).slice(0, 1000), reviewedAt: serverTimestamp() });
+      return;
+    }
+    if (!db || !firestoreApi) throw new Error('Chưa kết nối database nhận báo cáo.');
     const { doc, serverTimestamp, updateDoc } = firestoreApi;
     await updateDoc(doc(db, 'questionReports', report.id), { status, reviewNote: String(reviewNote).slice(0, 1000), reviewedAt: serverTimestamp() });
   }
@@ -521,7 +560,7 @@ function App() {
       </header>
       <div className="page-content">
         {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={Boolean(db && firestoreApi)} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi)} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
@@ -669,10 +708,15 @@ function QuestionReportsPanel({ reports, onResolve }) {
   return <section className="report-review-list"><div className="admin-table-head"><div><span className="eyebrow section-eyebrow">TIẾP NHẬN TỪ NGƯỜI HỌC</span><h3>{reports.filter((report) => report.status === 'open').length} báo cáo cần xem</h3></div></div>{error && <p className="admin-cloud-error">{error}</p>}{reports.map((report) => <ReportReviewCard key={report.id} report={report} saving={savingId === report.id} onUpdate={update} />)}</section>;
 }
 
+function formatReportDate(value) {
+  const date = value?.toDate?.() || (typeof value === 'number' ? new Date(value) : null);
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString('vi-VN') : 'Vừa gửi';
+}
+
 function ReportReviewCard({ report, saving, onUpdate }) {
   const [note, setNote] = useState(report.reviewNote || '');
   return <article className={`report-review-card ${report.status === 'open' ? 'needs-review' : ''}`}>
-    <div className="report-review-head"><span className={`status-label ${report.status === 'open' ? '' : 'active'}`}>{report.status === 'open' ? 'CHỜ XEM XÉT' : 'ĐÃ XEM XÉT'}</span><span>{report.subject} · {report.topic}</span><time>{report.createdAt?.toDate?.().toLocaleString('vi-VN') || 'Vừa gửi'}</time></div>
+    <div className="report-review-head"><span className={`status-label ${report.status === 'open' ? '' : 'active'}`}>{report.status === 'open' ? 'CHỜ XEM XÉT' : 'ĐÃ XEM XÉT'}</span><span>{report.subject} · {report.topic}</span><time>{formatReportDate(report.createdAt)}</time></div>
     <h3>{report.reason || 'Báo cáo câu hỏi'}</h3><p className="report-question-copy">{report.prompt}</p>{report.details && <p className="report-details"><b>Ghi chú:</b> {report.details}</p>}
     <label className="report-review-note">Ghi chú xử lý<textarea rows="2" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ví dụ: Đã sửa đáp án và giải thích…" /></label>
     <div className="report-review-actions"><button className="outline-button" disabled={saving} onClick={() => onUpdate(report, report.status === 'open' ? 'reviewed' : 'open', note)}>{saving ? 'Đang lưu…' : report.status === 'open' ? 'Đánh dấu đã xem' : 'Mở lại báo cáo'}</button></div>
