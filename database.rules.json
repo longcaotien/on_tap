@@ -5,7 +5,7 @@
       ".indexOn": ["createdAt"],
       "$reportId": {
         ".write": "(!data.exists() && newData.exists()) || (auth != null && auth.token.email_verified == true && auth.token.email == 'longbao123789@gmail.com')",
-        ".validate": "newData.hasChildren(['questionId', 'subject', 'topic', 'prompt', 'reason', 'details', 'status', 'createdAt']) && newData.numChildren() <= 10 && (newData.child('status').val() == 'open' || (auth != null && auth.token.email_verified == true && auth.token.email == 'longbao123789@gmail.com'))",
+        ".validate": "newData.hasChildren(['questionId', 'subject', 'topic', 'prompt', 'reason', 'details', 'status', 'createdAt']) && (newData.child('status').val() == 'open' || (auth != null && auth.token.email_verified == true && auth.token.email == 'longbao123789@gmail.com'))",
         "questionId": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 180" },
         "subject": { ".validate": "newData.isString() && newData.val().length <= 40" },
         "topic": { ".validate": "newData.isString() && newData.val().length <= 180" },
