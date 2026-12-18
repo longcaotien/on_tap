@@ -12,7 +12,30 @@
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=DM+Mono:wght@400;500&family=Fraunces:opsz,wght,SOFT,WONK@9..144,500,20,1;9..144,600,20,1;9..144,700,20,1&display=swap&subset=vietnamese" rel="stylesheet" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main role="status" aria-live="polite" style="min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:24px;color:#405a46;background:#f4f1e9;font:16px system-ui,sans-serif;text-align:center">
+        <span aria-hidden="true" style="font-size:32px;color:#d08155">✳</span>
+        <p>Đang mở trang quản trị…</p>
+        <noscript>Hãy bật JavaScript để sử dụng trang quản trị.</noscript>
+      </main>
+    </div>
+    <script>
+      (() => {
+        const root = document.getElementById('root');
+        const showBootError = () => {
+          if (!root || root.dataset.appMounted === 'true') return;
+          root.innerHTML = '<main style="min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;padding:24px;background:#f4f1e9;color:#405a46;font:16px system-ui,sans-serif;text-align:center"><h1 style="margin:0;color:#26332e">Trang chưa tải được.</h1><p style="max-width:460px;line-height:1.6">Kiểm tra kết nối rồi thử lại. Nếu vừa cập nhật website, hãy tải lại mạnh để lấy tệp mới.</p><button id="boot-retry" style="border:0;border-radius:9px;padding:11px 18px;background:#405a46;color:white;font-weight:600">Tải lại trang</button></main>';
+          root.querySelector('#boot-retry')?.addEventListener('click', () => window.location.reload());
+        };
+        const timer = window.setTimeout(showBootError, 15000);
+        window.addEventListener('error', (event) => {
+          if (event.target?.tagName === 'SCRIPT' && event.target.type === 'module') {
+            window.clearTimeout(timer);
+            showBootError();
+          }
+        }, true);
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

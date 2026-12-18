@@ -3,4 +3,52 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import './styles.css';
 
-createRoot(document.getElementById('root')).render(<React.StrictMode><App /></React.StrictMode>);
+class AppErrorBoundary extends React.Component {
+  state = { error: null };
+
+  static getDerivedStateFromError(error) { return { error }; }
+
+  componentDidCatch(error, details) {
+    console.error('Study app crashed while rendering', error, details);
+    const root = document.getElementById('root');
+    if (root) root.dataset.appMounted = 'true';
+  }
+
+  recover = (clearLocalData = false) => {
+    if (clearLocalData) {
+      try {
+        ['ontap-hub-subjects-v1', 'ontap-hub-lessons-v1', 'ontap-hub-progress-v1'].forEach((key) => localStorage.removeItem(key));
+      } catch (error) {
+        console.warn('Could not clear local study data', error);
+      }
+    }
+    window.location.reload();
+  };
+
+  componentDidMount() {
+    const root = document.getElementById('root');
+    if (root) root.dataset.appMounted = 'true';
+  }
+
+  render() {
+    if (this.state.error) {
+      return <main className="fatal-screen" role="alert">
+        <div className="fatal-mark">✳</div>
+        <span className="eyebrow">GÓC ÔN TẬP · KHÔNG TẢI ĐƯỢC</span>
+        <h1>Ứng dụng gặp trục trặc.</h1>
+        <p>Thử tải lại trang. Nếu lỗi vẫn còn, khôi phục dữ liệu lưu trên thiết bị sẽ xóa tiến độ và tùy chỉnh cục bộ, nhưng vẫn tải lại nội dung mặc định hoặc nội dung Firestore.</p>
+        <div className="fatal-actions">
+          <button onClick={() => this.recover(false)}>Tải lại trang</button>
+          <button className="secondary" onClick={() => this.recover(true)}>Khôi phục dữ liệu cục bộ</button>
+        </div>
+        <details><summary>Thông tin lỗi để hỗ trợ</summary><code>{String(this.state.error?.stack || this.state.error?.message || this.state.error)}</code></details>
+      </main>;
+    }
+    return this.props.children;
+  }
+}
+
+const root = document.getElementById('root');
+if (root) {
+  createRoot(root).render(<React.StrictMode><AppErrorBoundary><App /></AppErrorBoundary></React.StrictMode>);
+}
