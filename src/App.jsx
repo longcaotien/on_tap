@@ -90,7 +90,14 @@ function useFirebaseAuth() {
       const firebaseAuth = getAuth(app);
       setAuth(firebaseAuth);
       import('@firebase/firestore').then((firestore) => {
-        setDb(firestore.getFirestore(app));
+        let firestoreDb;
+        try {
+          // Một số mạng (trường học, proxy, nhà mạng) chặn WebChannel; tự chuyển sang long-polling để vẫn gửi được.
+          firestoreDb = firestore.initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+        } catch {
+          firestoreDb = firestore.getFirestore(app);
+        }
+        setDb(firestoreDb);
         setFirestoreApi(firestore);
       }).catch((error) => { console.error('Firestore SDK failed to load', error); });
       if (config.storageBucket) {
@@ -389,17 +396,24 @@ function App() {
   async function reportQuestion(question, reason, details) {
     if (!db || !firestoreApi) throw new Error('Chức năng báo cáo chưa kết nối Firestore. Cần cấu hình Firebase web app và tải lại trang.');
     const { addDoc, collection, serverTimestamp } = firestoreApi;
+    let timer;
     try {
-      await addDoc(collection(db, 'questionReports'), {
-        questionId: String(question.id).slice(0, 180),
-        subject: String(question.subject || '').slice(0, 40),
-        topic: String(question.topic || '').slice(0, 180),
-        prompt: String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 1200),
-        reason: String(reason).slice(0, 80),
-        details: String(details || '').slice(0, 1200),
-        status: 'open',
-        createdAt: serverTimestamp(),
-      });
+      // addDoc chỉ hoàn tất khi máy chủ xác nhận; nếu mất kết nối nó treo mãi, nên đặt giới hạn thời gian.
+      await Promise.race([
+        addDoc(collection(db, 'questionReports'), {
+          questionId: String(question.id).slice(0, 180),
+          subject: String(question.subject || '').slice(0, 40),
+          topic: String(question.topic || '').slice(0, 180),
+          prompt: String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 1200),
+          reason: String(reason).slice(0, 80),
+          details: String(details || '').slice(0, 1200),
+          status: 'open',
+          createdAt: serverTimestamp(),
+        }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error('timeout'), { code: 'deadline-exceeded' })), 15000);
+        }),
+      ]);
     } catch (error) {
       console.error('Question report submission failed', error);
       const code = String(error?.code || '').toLowerCase();
@@ -408,8 +422,11 @@ function App() {
       }
       if (code.includes('unauthenticated')) throw new Error('Phiên kết nối Firebase đã hết hạn. Hãy tải lại trang rồi gửi lại báo cáo.');
       if (code.includes('unavailable') || code.includes('network')) throw new Error('Không kết nối được Firestore. Kiểm tra mạng rồi thử gửi lại.');
+      if (code.includes('deadline-exceeded')) throw new Error('Không nhận được phản hồi từ Firestore sau 15 giây. Kiểm tra mạng, Project ID trong cấu hình Firebase và việc đã triển khai Firestore Rules, rồi thử gửi lại.');
       if (code.includes('invalid-argument')) throw new Error('Dữ liệu báo cáo không hợp lệ. Hãy tải lại trang để nhận phiên bản mới rồi thử lại.');
       throw new Error(`Không gửi được báo cáo${code ? ` (${code})` : ''}. Kiểm tra Firestore Rules và kết nối Firebase, sau đó thử lại.`);
+    } finally {
+      clearTimeout(timer);
     }
     setToast('Đã gửi báo cáo câu hỏi cho quản trị viên.');
   }
