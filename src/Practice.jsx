@@ -87,15 +87,22 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const [reportDetails,setReportDetails]=useState('');
   const [reportError,setReportError]=useState('');
   const [reportSaving,setReportSaving]=useState(false);
+  const [reportCooldownUntil,setReportCooldownUntil]=useState(0);
+  const [reportCooldownLeft,setReportCooldownLeft]=useState(0);
   const [reportedIds,setReportedIds]=useState(()=>{try{const value=JSON.parse(localStorage.getItem('ontap-hub-reported-questions-v1')||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}});
+  useEffect(()=>{
+    if(!reportCooldownUntil)return;
+    const tick=()=>{const left=Math.max(0,Math.ceil((reportCooldownUntil-Date.now())/1000));setReportCooldownLeft(left);if(!left)setReportCooldownUntil(0)};
+    tick();const timer=setInterval(tick,1000);return()=>clearInterval(timer);
+  },[reportCooldownUntil]);
   async function submitReport(){
-    if(!item||!onReportQuestion)return;
+    if(!item||!onReportQuestion||!reportReady||reportCooldownLeft>0)return;
     setReportSaving(true);setReportError('');
     try{
       await onReportQuestion(item,reportReason,reportDetails);
       setReportedIds(current=>{const next={...current,[item.id]:true};try{localStorage.setItem('ontap-hub-reported-questions-v1',JSON.stringify(next))}catch{}return next});
       setReportOpen(false);setReportDetails('');
-    }catch(error){setReportError(error.message||'Chưa gửi được báo cáo.');}
+    }catch(error){const message=error.message||'Chưa gửi được báo cáo.';setReportError(message);if(/quota|resource-exhausted|chưa phản hồi xác nhận|thời gian chờ/i.test(message))setReportCooldownUntil(Date.now()+60_000)}
     finally{setReportSaving(false)}
   }
   useEffect(() => {
@@ -137,7 +144,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
         <div className="question-nav-controls"><button disabled={index===0} onClick={()=>goToQuestion(index-1)}><ArrowLeft size={15}/> Câu trước</button><span>{index+1} / {filtered.length}</span><button disabled={index>=filtered.length-1} onClick={()=>goToQuestion(index+1)}>Câu tiếp <ArrowRight size={15}/></button></div>
       </article>
     </div>}
-    {reportOpen && item && <div className="modal-backdrop" onMouseDown={(event)=>event.target===event.currentTarget&&!reportSaving&&setReportOpen(false)}><form className="report-question-modal modal-card" onSubmit={(event)=>{event.preventDefault();submitReport()}}><div className="modal-heading"><div><span className="eyebrow">GÓP Ý ĐỂ CÂU HỎI CHÍNH XÁC HƠN</span><h2>Báo cáo câu hỏi</h2></div><button type="button" className="modal-close" aria-label="Đóng" disabled={reportSaving} onClick={()=>setReportOpen(false)}><X size={19}/></button></div><div className="report-question-context"><b>{meta.name} · {item.topic}</b><p>{String(item.prompt||'').replace(/<[^>]*>/g,' ').slice(0,240)}</p></div><label>Vấn đề<select value={reportReason} onChange={event=>setReportReason(event.target.value)}><option>Sai đáp án</option><option>Giải thích chưa đúng</option><option>Câu hỏi bị lỗi hoặc khó hiểu</option><option>Thiếu hình hoặc dữ kiện</option><option>Khác</option></select></label><label>Mô tả thêm<textarea rows="3" maxLength="1200" value={reportDetails} onChange={event=>setReportDetails(event.target.value)} placeholder="Cho quản trị viên biết chi tiết để kiểm tra…" /></label>{!reportReady&&<div className="auth-error"><Filter size={15}/><span>Máy chủ báo cáo chưa sẵn sàng. Cần cấu hình Firebase Firestore để gửi báo cáo; nội dung chưa được gửi.</span></div>}{reportError&&<div className="auth-error">{reportError}</div>}<div className="form-actions"><button type="button" className="cancel-button" disabled={reportSaving} onClick={()=>setReportOpen(false)}>Hủy</button><button type="submit" className="primary-button" disabled={reportSaving||!reportReady}><Flag size={15}/>{reportSaving?'Đang gửi…':reportReady?'Gửi báo cáo':'Chưa kết nối'}</button></div><small className="report-privacy-note">Không gửi tên hoặc thông tin cá nhân; báo cáo chỉ đính kèm mã câu và nội dung lỗi.</small></form></div>}
+    {reportOpen && item && <div className="modal-backdrop" onMouseDown={(event)=>event.target===event.currentTarget&&!reportSaving&&setReportOpen(false)}><form className="report-question-modal modal-card" onSubmit={(event)=>{event.preventDefault();submitReport()}}><div className="modal-heading"><div><span className="eyebrow">GÓP Ý ĐỂ CÂU HỎI CHÍNH XÁC HƠN</span><h2>Báo cáo câu hỏi</h2></div><button type="button" className="modal-close" aria-label="Đóng" disabled={reportSaving} onClick={()=>setReportOpen(false)}><X size={19}/></button></div><div className="report-question-context"><b>{meta.name} · {item.topic}</b><p>{String(item.prompt||'').replace(/<[^>]*>/g,' ').slice(0,240)}</p></div><label>Vấn đề<select value={reportReason} onChange={event=>setReportReason(event.target.value)}><option>Sai đáp án</option><option>Giải thích chưa đúng</option><option>Câu hỏi bị lỗi hoặc khó hiểu</option><option>Thiếu hình hoặc dữ kiện</option><option>Khác</option></select></label><label>Mô tả thêm<textarea rows="3" maxLength="1200" value={reportDetails} onChange={event=>setReportDetails(event.target.value)} placeholder="Cho quản trị viên biết chi tiết để kiểm tra…" /></label>{!reportReady&&<div className="auth-error"><Filter size={15}/><span>Máy chủ báo cáo chưa sẵn sàng. Cần cấu hình Firebase Firestore để gửi báo cáo; nội dung chưa được gửi.</span></div>}{reportError&&<div className="auth-error">{reportError}</div>}<div className="form-actions"><button type="button" className="cancel-button" disabled={reportSaving} onClick={()=>setReportOpen(false)}>Hủy</button><button type="submit" className="primary-button" disabled={reportSaving||!reportReady||reportCooldownLeft>0}><Flag size={15}/>{reportSaving?'Đang gửi…':reportCooldownLeft>0?`Chờ ${reportCooldownLeft}s`:reportReady?'Gửi báo cáo':'Chưa kết nối'}</button></div><small className="report-privacy-note">Không gửi tên hoặc thông tin cá nhân; báo cáo chỉ đính kèm mã câu và nội dung lỗi.</small></form></div>}
     <div className="practice-origin"><Filter size={14}/> Câu hỏi, đáp án và lời giải được đồng bộ khi máy chủ được cấu hình; tiến độ luyện tập lưu trên thiết bị này.</div>
     </>}
   </section>;
