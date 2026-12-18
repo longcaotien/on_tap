@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, ListChecks, LockKeyhole, Shuffle, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, Flag, ListChecks, LockKeyhole, Shuffle, Sparkles, X } from 'lucide-react';
 import katex from 'katex';
 import 'katex/contrib/mhchem';
 import 'katex/dist/katex.min.css';
@@ -35,13 +35,23 @@ function RichText({ value = '', raw = false, className = '' }) {
 
 function QuestionFigure({ figure }) {
   if (!figure) return null;
+  if (figure.kind === 'image' && figure.url) return <figure className="study-figure uploaded-question-image"><img src={figure.url} alt={figure.alt || 'Hình minh họa câu hỏi'} loading="lazy" /><figcaption>{figure.caption || ''}</figcaption></figure>;
   if (figure.kind === 'biology') return <div className="study-figure bio-figure" dangerouslySetInnerHTML={{ __html: figure.html }} />;
   if (figure.kind === 'chemistry') return <ChemFigure id={figure.id} />;
   return <PhysicsFigure visual={figure.id} />;
 }
 
-export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'chemistry'], onExit, onSubjectChange }) {
+export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'chemistry'], questionOverrides = [], lessonQuestions = [], onReportQuestion, updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
   const availableSubjects = useMemo(() => [...new Set(allowedSubjects.filter((id) => Object.hasOwn(subjectMeta, id)))], [allowedSubjects]);
+  const allQuestions = useMemo(() => {
+    if (lessonQuestions.length) return lessonQuestions;
+    const merged = new Map(bank.questions.map((question) => [question.id, question]));
+    for (const override of questionOverrides) {
+      if (override.deleted) merged.delete(override.id);
+      else merged.set(override.id, { ...merged.get(override.id), ...override });
+    }
+    return [...merged.values()];
+  }, [questionOverrides, lessonQuestions]);
   const [subject, setSubject] = useState(() => availableSubjects.includes(initialSubject) ? initialSubject : availableSubjects[0] || '');
   const [kind, setKind] = useState(initialType);
   const [topic, setTopic] = useState('all');
@@ -50,7 +60,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const [tfDraft, setTfDraft] = useState({});
   const [shortDraft, setShortDraft] = useState('');
   const meta = subjectMeta[subject] || { name: 'Không có môn đang mở', color: 'gray', url: '#' };
-  const subjectQuestions = availableSubjects.includes(subject) ? bank.questions.filter(q => q.subject === subject) : [];
+  const subjectQuestions = availableSubjects.includes(subject) ? allQuestions.filter(q => q.subject === subject) : [];
   const topicNames = [...new Set(subjectQuestions.map(q => q.topic))];
   const filtered = useMemo(() => subjectQuestions.filter(q => (kind === 'all' || q.type === kind) && (topic === 'all' || q.topic === topic)), [subject, kind, topic]);
   const answered = filtered.filter(q => answers[q.id]?.checked || answers[q.id]?.selfRated).length;
@@ -72,6 +82,22 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     setCustomOrder(reordered.map(q=>q.id)); setIndex(0);
   }
   const [customOrder,setCustomOrder]=useState(null);
+  const [reportOpen,setReportOpen]=useState(false);
+  const [reportReason,setReportReason]=useState('Sai đáp án');
+  const [reportDetails,setReportDetails]=useState('');
+  const [reportError,setReportError]=useState('');
+  const [reportSaving,setReportSaving]=useState(false);
+  const [reportedIds,setReportedIds]=useState(()=>{try{const value=JSON.parse(localStorage.getItem('ontap-hub-reported-questions-v1')||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}});
+  async function submitReport(){
+    if(!item||!onReportQuestion)return;
+    setReportSaving(true);setReportError('');
+    try{
+      await onReportQuestion(item,reportReason,reportDetails);
+      setReportedIds(current=>{const next={...current,[item.id]:true};try{localStorage.setItem('ontap-hub-reported-questions-v1',JSON.stringify(next))}catch{}return next});
+      setReportOpen(false);setReportDetails('');
+    }catch(error){setReportError(error.message||'Chưa gửi được báo cáo.');}
+    finally{setReportSaving(false)}
+  }
   useEffect(() => {
     if (availableSubjects.includes(subject)) return;
     const next = availableSubjects[0] || '';
@@ -86,7 +112,8 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const itemResponse = item ? answers[item.id] : null;
 
   return <section className="practice-page">
-    <div className="practice-topline"><button className="back-to-home" onClick={onExit}><ArrowLeft size={15}/> Về tổng quan</button><span className="eyebrow">KHO CÂU HỎI TÍCH HỢP · 266 CÂU</span></div>
+    <div className="practice-topline"><button className="back-to-home" onClick={onExit}><ArrowLeft size={15}/> Về tổng quan</button><span className="eyebrow">KHO CÂU HỎI TÍCH HỢP · {allQuestions.length} CÂU</span></div>
+    {updateVersion && <div className="practice-update-notice" role="status"><span className="practice-update-dot"/><div><b>Có bản cập nhật đang chờ</b><p>Hãy tiếp tục làm bài. Khi đã làm xong, chọn nút bên cạnh để tải nội dung mới; nếu bạn rời bài, trang sẽ tự cập nhật.</p></div><button onClick={()=>onApplyUpdate?.(updateVersion)}>Làm xong · cập nhật <ArrowRight size={14}/></button></div>}
     <div className="practice-heading"><div><span className="eyebrow section-eyebrow">ÔN TẬP TRONG MỘT KHÔNG GIAN</span><h1>Luyện tập<span className="period">.</span></h1><p>Toàn bộ câu hỏi và lời giải từ ba môn học đã được gom tại đây.</p></div><a className="source-link" href={meta.url} target="_blank" rel="noreferrer">Trang nguồn <ExternalLink size={14}/></a></div>
     {availableSubjects.length === 0 ? <div className="practice-locked"><span><LockKeyhole size={24}/></span><h2>Kho câu hỏi đang khóa</h2><p>Hiện chưa có môn học nào được mở. Quay lại sau hoặc liên hệ quản trị viên.</p><button className="check-answer-button" onClick={onExit}><ArrowLeft size={15}/> Về tổng quan</button></div> : <>
     <div className="practice-controls"><label className="practice-select"><span>MÔN HỌC</span><select value={subject} onChange={e=>switchSubject(e.target.value)}><option value="biology" disabled={!availableSubjects.includes('biology')}>Sinh học 11 · {availableSubjects.includes('biology') ? '136 câu' : 'Đang khóa'}</option><option value="physics" disabled={!availableSubjects.includes('physics')}>Vật lý 11 · {availableSubjects.includes('physics') ? '40 câu' : 'Đang khóa'}</option><option value="chemistry" disabled={!availableSubjects.includes('chemistry')}>Hóa học 11 · {availableSubjects.includes('chemistry') ? '90 câu' : 'Đang khóa'}</option></select><ChevronDown size={15}/></label><label className="practice-select topic-select"><span>CHUYÊN ĐỀ</span><select value={topic} onChange={e=>{setTopic(e.target.value);setIndex(0);setCustomOrder(null)}}><option value="all">Tất cả chuyên đề</option>{topicNames.map(t=><option key={t} value={t}>{t}</option>)}</select><ChevronDown size={15}/></label><button className="shuffle-button" onClick={randomize}><Shuffle size={15}/> Xáo trộn</button></div>
@@ -95,7 +122,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     {!item ? <div className="practice-empty"><ListChecks size={27}/><h3>Không tìm thấy câu hỏi</h3><p>Đổi môn học, loại câu hỏi hoặc chuyên đề để tiếp tục.</p></div> : <div className="practice-workspace">
       <aside className="question-rail"><div className="rail-head"><span>DANH SÁCH CÂU</span><small>{answered}/{filtered.length} đã làm</small></div><div className="question-index-grid">{ordered.map((q,i)=><button key={q.id} className={`${i===index?'current':''} ${answers[q.id]?.checked||answers[q.id]?.selfRated?(answers[q.id].correct?'correct':'incorrect'):''}`} onClick={()=>goToQuestion(i)}>{i+1}</button>)}</div><div className="rail-key"><span><i className="key-current"/>Đang làm</span><span><i className="key-right"/>Đúng</span><span><i className="key-wrong"/>Sai</span></div><div className="rail-count"><Sparkles size={15}/><span><b>{subjectQuestions.length}</b> câu trong {meta.name}</span></div></aside>
       <article className="question-panel" key={item.id}>
-        <div className="question-panel-top"><div><span className={`question-kind-chip ${meta.color}`}>{typeNames[item.type]}</span><span className="question-topic-chip">{item.topic}</span></div><span className="question-number">{String(index+1).padStart(2,'0')}</span></div>
+        <div className="question-panel-top"><div><span className={`question-kind-chip ${meta.color}`}>{typeNames[item.type]}</span><span className="question-topic-chip">{item.topic}</span></div><div className="question-panel-actions"><button className={`report-question-button ${reportedIds[item.id]?'reported':''}`} disabled={Boolean(reportedIds[item.id])} onClick={()=>{setReportError('');setReportReason('Sai đáp án');setReportOpen(true)}} title="Báo cáo câu hỏi sai hoặc có lỗi"><Flag size={14}/>{reportedIds[item.id]?'Đã gửi':'Báo lỗi'}</button><span className="question-number">{String(index+1).padStart(2,'0')}</span></div></div>
         <div className="question-prompt"><span className="stem-number">Câu {item.number}.</span> <RichText value={item.prompt} raw={item.rawHtml}/></div>
         <QuestionFigure figure={item.figure}/>
         {item.type==='mcq' && <div className="answer-options">{item.options.map((option,i)=>{
@@ -110,7 +137,8 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
         <div className="question-nav-controls"><button disabled={index===0} onClick={()=>goToQuestion(index-1)}><ArrowLeft size={15}/> Câu trước</button><span>{index+1} / {filtered.length}</span><button disabled={index>=filtered.length-1} onClick={()=>goToQuestion(index+1)}>Câu tiếp <ArrowRight size={15}/></button></div>
       </article>
     </div>}
-    <div className="practice-origin"><Filter size={14}/> Câu hỏi, đáp án và lời giải được đóng gói từ ba bộ ôn tập gốc; tiến độ luyện tập lưu trên thiết bị này.</div>
+    {reportOpen && item && <div className="modal-backdrop" onMouseDown={(event)=>event.target===event.currentTarget&&!reportSaving&&setReportOpen(false)}><form className="report-question-modal modal-card" onSubmit={(event)=>{event.preventDefault();submitReport()}}><div className="modal-heading"><div><span className="eyebrow">GÓP Ý ĐỂ CÂU HỎI CHÍNH XÁC HƠN</span><h2>Báo cáo câu hỏi</h2></div><button type="button" className="modal-close" aria-label="Đóng" disabled={reportSaving} onClick={()=>setReportOpen(false)}><X size={19}/></button></div><div className="report-question-context"><b>{meta.name} · {item.topic}</b><p>{String(item.prompt||'').replace(/<[^>]*>/g,' ').slice(0,240)}</p></div><label>Vấn đề<select value={reportReason} onChange={event=>setReportReason(event.target.value)}><option>Sai đáp án</option><option>Giải thích chưa đúng</option><option>Câu hỏi bị lỗi hoặc khó hiểu</option><option>Thiếu hình hoặc dữ kiện</option><option>Khác</option></select></label><label>Mô tả thêm<textarea rows="3" maxLength="1200" value={reportDetails} onChange={event=>setReportDetails(event.target.value)} placeholder="Cho quản trị viên biết chi tiết để kiểm tra…" /></label>{reportError&&<div className="auth-error">{reportError}</div>}<div className="form-actions"><button type="button" className="cancel-button" disabled={reportSaving} onClick={()=>setReportOpen(false)}>Hủy</button><button type="submit" className="primary-button" disabled={reportSaving}><Flag size={15}/>{reportSaving?'Đang gửi…':'Gửi báo cáo'}</button></div><small className="report-privacy-note">Không gửi tên hoặc thông tin cá nhân; báo cáo chỉ đính kèm mã câu và nội dung lỗi.</small></form></div>}
+    <div className="practice-origin"><Filter size={14}/> Câu hỏi, đáp án và lời giải được đồng bộ khi máy chủ được cấu hình; tiến độ luyện tập lưu trên thiết bị này.</div>
     </>}
   </section>;
 }

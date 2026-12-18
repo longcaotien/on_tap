@@ -29,6 +29,9 @@ jobs:
         run: npm ci
       - name: Check integrated question bank
         run: npm run test:data && npm run typecheck
+      - name: Write release manifest
+        run: |
+          printf '{"version":"%s"}\n' "$GITHUB_SHA" > public/build-info.json
       - name: Build site
         run: npm run build
         env:
@@ -36,6 +39,7 @@ jobs:
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
           VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
           VITE_ADMIN_EMAIL: ${{ vars.VITE_ADMIN_EMAIL }}
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

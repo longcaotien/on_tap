@@ -16,11 +16,59 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    function validQuestionReport() {
+      return request.resource.data.keys().hasOnly([
+          'questionId', 'subject', 'topic', 'prompt', 'reason', 'details', 'status', 'createdAt'
+        ])
+        && request.resource.data.questionId is string
+        && request.resource.data.questionId.size() > 0
+        && request.resource.data.questionId.size() <= 180
+        && request.resource.data.subject is string
+        && request.resource.data.subject.size() <= 40
+        && request.resource.data.topic is string
+        && request.resource.data.topic.size() <= 180
+        && request.resource.data.prompt is string
+        && request.resource.data.prompt.size() <= 1200
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() <= 80
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 1200
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time;
+    }
+
     match /siteConfig/content {
-      // Only public page metadata is stored here. Question/answer data is not protected by this document.
+      // Public learning content. It is not private and must not contain secrets.
       allow read: if true;
       allow create, update: if isVerifiedAdmin() && validContentDocument();
       allow delete: if false;
+    }
+
+    match /questionOverrides/{questionId} {
+      // Overrides are published learning content so every learner can apply them.
+      allow read: if true;
+      allow create, update: if isVerifiedAdmin()
+        && request.resource.data.keys().hasOnly([
+          'id', 'subject', 'type', 'topic', 'number', 'prompt', 'options', 'answer',
+          'sampleAnswer', 'explanation', 'figure', 'rawHtml', 'deleted', 'topicKey',
+          'statements', 'items', 'maxChoices', 'updatedAt'
+        ])
+        && request.resource.data.id == questionId
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if isVerifiedAdmin();
+    }
+
+    match /questionReports/{reportId} {
+      // Anyone may submit a bounded report; only the verified admin can read or review it.
+      allow create: if validQuestionReport();
+      allow read: if isVerifiedAdmin();
+      allow update: if isVerifiedAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewNote', 'reviewedAt'])
+        && request.resource.data.status in ['open', 'reviewed', 'resolved']
+        && request.resource.data.reviewNote is string
+        && request.resource.data.reviewNote.size() <= 1000
+        && request.resource.data.reviewedAt == request.time;
+      allow delete: if isVerifiedAdmin();
     }
 
     match /{document=**} {
