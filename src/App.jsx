@@ -240,23 +240,27 @@ function App() {
   }, [db, firestoreApi, authReady, firestoreAdmin, remoteReady, subjects, lessons]);
 
   useEffect(() => {
-    if (!db || !firestoreApi) return;
-    const { collection, onSnapshot } = firestoreApi;
-    return onSnapshot(collection(db, 'questionOverrides'), (snapshot) => {
+    const shouldListen = page === 'admin' ? firestoreAdmin : page === 'practice' && practiceLessonQuestions.length === 0;
+    if (!db || !firestoreApi || !shouldListen) { setQuestionOverrides([]); return; }
+    const { collection, onSnapshot, query, where } = firestoreApi;
+    const overrides = collection(db, 'questionOverrides');
+    // Learners only need overrides for the active subject; keep the full collection read for admins.
+    const source = page === 'admin' ? overrides : query(overrides, where('subject', '==', practiceSubject));
+    return onSnapshot(source, (snapshot) => {
       setQuestionOverrides(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
       setCloudContentError('');
     }, (error) => {
       console.error('Question override listener failed', error);
-      setCloudContentError('Không đọc được câu hỏi cloud. Kiểm tra Firestore Rules.');
+      setCloudContentError('Không đọc được câu hỏi cloud. Kiểm tra kết nối Firestore và Rules.');
     });
-  }, [db, firestoreApi]);
+  }, [db, firestoreApi, page, firestoreAdmin, practiceSubject, practiceLessonQuestions.length]);
 
   useEffect(() => {
     if (!firestoreAdmin || !db || !firestoreApi) { setQuestionReports([]); return; }
-    const { collection, onSnapshot } = firestoreApi;
-    return onSnapshot(collection(db, 'questionReports'), (snapshot) => {
+    const { collection, limit, onSnapshot, orderBy, query } = firestoreApi;
+    const latestReports = query(collection(db, 'questionReports'), orderBy('createdAt', 'desc'), limit(100));
+    return onSnapshot(latestReports, (snapshot) => {
       const entries = snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id }));
-      entries.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
       setQuestionReports(entries);
     }, (error) => {
       console.error('Question report listener failed', error);
@@ -403,6 +407,13 @@ function App() {
     } catch (error) {
       console.error('Question report submission failed', error);
       const code = String(error?.code || '').toLowerCase();
+      const message = String(error?.message || '').toLowerCase();
+      if (code.includes('resource-exhausted') || message.includes('quota exceeded') || message.includes('quota-exceeded')) {
+        throw new Error('Firebase Firestore đã hết hạn mức sử dụng (resource-exhausted). Báo cáo chưa được xác nhận là đã gửi. Kiểm tra Firebase Console → Firestore Database → Usage/Billing; chờ hạn mức miễn phí được làm mới hoặc nâng cấp billing. Tránh bấm gửi lặp liên tục trong khi lỗi này còn xuất hiện.');
+      }
+      if (message.includes('timeout') || message.includes('timed out') || code.includes('deadline-exceeded')) {
+        throw new Error('Firestore chưa phản hồi xác nhận trước thời gian chờ. Kiểm tra Firebase Console → Firestore Database → Usage/Billing; nếu console báo resource-exhausted/quota exceeded thì cần đợi quota reset hoặc bật billing. Chưa thể xác nhận báo cáo đã được lưu, nên đừng gửi lặp liên tục.');
+      }
       if (code.includes('permission-denied')) {
         throw new Error('Firebase từ chối quyền ghi (permission-denied). Rules của Firestore chưa được triển khai hoặc đang chặn collection questionReports. Triển khai trong đúng project bằng: npx firebase-tools deploy --only firestore:rules --project <PROJECT_ID>. Sau đó tải lại trang và gửi lại; báo cáo lần này chưa được ghi.');
       }
