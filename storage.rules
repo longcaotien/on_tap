@@ -4,7 +4,7 @@ service firebase.storage {
     function isVerifiedAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'admin@example.com';
+        && request.auth.token.email == 'longbao123789@gmail.com';
     }
 
     match /study-images/{allPaths=**} {

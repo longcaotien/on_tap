@@ -52,7 +52,7 @@ Khi Firebase được cấu hình, ứng dụng lắng nghe tài liệu `siteCon
 
 1. Tạo Firestore Database như trước để đồng bộ môn học/bài và nội dung quản trị.
 2. Để tách báo cáo khỏi quota Firestore, tạo **Realtime Database** trong cùng project Firebase (bắt đầu ở chế độ khóa/production, không để công khai đọc). Sao chép URL database từ Console vào `VITE_FIREBASE_DATABASE_URL` và GitHub Actions Variables.
-3. Trong `database.rules.json`, `firestore.rules` và `storage.rules`, thay email mẫu `admin@example.com` bằng email quản trị đã xác minh. Triển khai Rules cho báo cáo:
+3. Kiểm tra email quản trị trong `database.rules.json`, `firestore.rules` và `storage.rules` trùng với `VITE_ADMIN_EMAIL`; tài khoản phải xác minh email. Triển khai Rules cho báo cáo:
 
 ```bash
 npx firebase-tools deploy --only database --project <FIREBASE_PROJECT_ID>

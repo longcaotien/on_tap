@@ -94,7 +94,14 @@ function useFirebaseAuth() {
       const firebaseAuth = getAuth(app);
       setAuth(firebaseAuth);
       import('@firebase/firestore').then((firestore) => {
-        setDb(firestore.getFirestore(app));
+        let firestoreDb;
+        try {
+          // Một số mạng (trường học, proxy, nhà mạng) chặn WebChannel; tự chuyển sang long-polling để vẫn gửi được.
+          firestoreDb = firestore.initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+        } catch {
+          firestoreDb = firestore.getFirestore(app);
+        }
+        setDb(firestoreDb);
         setFirestoreApi(firestore);
       }).catch((error) => { console.error('Firestore SDK failed to load', error); });
       if (config.databaseURL) {
@@ -423,36 +430,47 @@ function App() {
       details: String(details || '').slice(0, 1200),
       status: 'open',
     };
+    let timer;
     try {
-      if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
-        const { ref, push, set, serverTimestamp } = realtimeApi;
-        const reportRef = push(ref(realtimeDb, 'questionReports'));
-        await set(reportRef, { ...report, createdAt: serverTimestamp() });
-      } else if (!USE_REALTIME_REPORTS && db && firestoreApi) {
-        const { addDoc, collection, serverTimestamp } = firestoreApi;
-        await addDoc(collection(db, 'questionReports'), { ...report, createdAt: serverTimestamp() });
-      } else {
-        throw new Error('Chưa kết nối dịch vụ nhận báo cáo. Cấu hình Firebase Realtime Database URL để gửi báo cáo trực tiếp; Firestore chỉ là phương án dự phòng.');
-      }
+      const submit = async () => {
+        if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
+          const { ref, push, set, serverTimestamp } = realtimeApi;
+          const reportRef = push(ref(realtimeDb, 'questionReports'));
+          await set(reportRef, { ...report, createdAt: serverTimestamp() });
+        } else if (!USE_REALTIME_REPORTS && db && firestoreApi) {
+          const { addDoc, collection, serverTimestamp } = firestoreApi;
+          await addDoc(collection(db, 'questionReports'), { ...report, createdAt: serverTimestamp() });
+        } else {
+          throw new Error('Chưa kết nối dịch vụ nhận báo cáo. Cấu hình Firebase Realtime Database URL để gửi báo cáo trực tiếp.');
+        }
+      };
+      await Promise.race([
+        submit(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error('timeout'), { code: 'deadline-exceeded' })), 15000);
+        }),
+      ]);
     } catch (error) {
       console.error('Question report submission failed', error);
       const code = String(error?.code || '').toLowerCase();
       const message = String(error?.message || '').toLowerCase();
       if (code.includes('resource-exhausted') || message.includes('quota exceeded') || message.includes('quota-exceeded')) {
-        throw new Error('Dịch vụ nhận báo cáo đã hết hạn mức (resource-exhausted). Báo cáo chưa được xác nhận là đã gửi. Kiểm tra Firebase Console → Realtime Database hoặc Firestore → Usage/Billing; chờ hạn mức miễn phí được làm mới hoặc dùng một backend khác. Tránh bấm gửi lặp liên tục trong khi lỗi này còn xuất hiện.');
+        throw new Error('Dịch vụ nhận báo cáo đã hết hạn mức (resource-exhausted). Báo cáo chưa được xác nhận là đã gửi. Kiểm tra Firebase Console → Realtime Database hoặc Firestore → Usage/Billing; chờ quota miễn phí được làm mới hoặc dùng backend khác. Tránh gửi lặp liên tục.');
       }
       if (message.includes('timeout') || message.includes('timed out') || code.includes('deadline-exceeded')) {
-        throw new Error('Dịch vụ database chưa phản hồi xác nhận trước thời gian chờ. Kiểm tra Firebase Console → Database → Usage/Billing; nếu console báo resource-exhausted/quota exceeded thì chờ quota reset hoặc chuyển sang backend khác. Chưa thể xác nhận báo cáo đã được lưu, nên đừng gửi lặp liên tục.');
+        throw new Error('Database chưa xác nhận báo cáo trong 15 giây. Kiểm tra kết nối và Usage/Billing; nếu Firebase Console báo resource-exhausted thì chờ quota được làm mới. Chưa thể xác nhận báo cáo đã lưu; không gửi lặp liên tục.');
       }
       if (code.includes('permission-denied') || code.includes('permission_denied')) {
-        const rulesTarget = realtimeDb ? 'database' : 'firestore:rules';
-        const rulesFile = realtimeDb ? 'database.rules.json' : 'firestore.rules';
-        throw new Error(`Firebase từ chối quyền ghi (${code}). Kiểm tra Rules trong ${rulesFile} ở đúng project; triển khai bằng: npx firebase-tools deploy --only ${rulesTarget} --project <PROJECT_ID>. Báo cáo lần này chưa được gửi.`);
+        const rulesTarget = USE_REALTIME_REPORTS ? 'database' : 'firestore:rules';
+        const rulesFile = USE_REALTIME_REPORTS ? 'database.rules.json' : 'firestore.rules';
+        throw new Error(`Firebase từ chối quyền ghi (${code}). Kiểm tra Rules trong ${rulesFile}; triển khai bằng: npx firebase-tools deploy --only ${rulesTarget} --project <PROJECT_ID>. Báo cáo lần này chưa được gửi.`);
       }
-      if (code.includes('unauthenticated')) throw new Error('Phiên kết nối Firebase đã hết hạn. Hãy tải lại trang rồi gửi lại báo cáo.');
-      if (code.includes('unavailable') || code.includes('network')) throw new Error('Không kết nối được Firestore. Kiểm tra mạng rồi thử gửi lại.');
-      if (code.includes('invalid-argument')) throw new Error('Dữ liệu báo cáo không hợp lệ. Hãy tải lại trang để nhận phiên bản mới rồi thử lại.');
-      throw new Error(`Không gửi được báo cáo${code ? ` (${code})` : ''}. Kiểm tra Firestore Rules và kết nối Firebase, sau đó thử lại.`);
+      if (code.includes('unauthenticated')) throw new Error('Phiên kết nối Firebase đã hết hạn. Tải lại trang rồi gửi lại báo cáo.');
+      if (code.includes('unavailable') || code.includes('network')) throw new Error('Không kết nối được dịch vụ database. Kiểm tra mạng rồi thử lại.');
+      if (code.includes('invalid-argument')) throw new Error('Dữ liệu báo cáo không hợp lệ. Tải lại trang để nhận phiên bản mới rồi thử lại.');
+      throw new Error(`Không gửi được báo cáo${code ? ` (${code})` : ''}. Kiểm tra Firebase Database Rules và kết nối.`);
+    } finally {
+      clearTimeout(timer);
     }
     setToast('Đã gửi báo cáo câu hỏi cho quản trị viên.');
   }
