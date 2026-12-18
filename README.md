@@ -59,7 +59,7 @@ npx firebase-tools deploy --only firestore:rules,storage --project <FIREBASE_PRO
 
 4. Đảm bảo GitHub Actions có các biến Firebase web hiện dùng (`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`) và `VITE_ADMIN_EMAIL`. Không gửi giá trị cấu hình hay thông tin đăng nhập vào chat. Tài khoản quản trị phải đăng nhập Google bằng đúng email đã cho phép và email đã xác minh.
 
-Quy tắc mẫu cho phép đọc công khai nội dung học đã xuất bản và giới hạn thay đổi nội dung vào tài khoản quản trị đã xác minh. Báo cáo có thể được gửi công khai với độ dài giới hạn, nhưng chỉ quản trị viên mới đọc/xử lý được. Nếu trang quản trị báo lỗi đồng bộ, hãy kiểm tra Firebase project, đăng nhập, email trong Rules và trạng thái deploy Rules.
+Quy tắc mẫu cho phép đọc công khai nội dung học đã xuất bản và giới hạn thay đổi nội dung vào tài khoản quản trị đã xác minh. Báo cáo có thể được gửi công khai với độ dài giới hạn, nhưng chỉ quản trị viên mới đọc/xử lý được. Nếu gửi báo cáo báo `permission-denied`, Rules đang chạy trên Firebase project chưa có quyền tạo `questionReports`: triển khai lại `firestore.rules` bằng lệnh ở trên, kiểm tra đúng project ID rồi tải lại website. GitHub Pages chỉ deploy website, không tự deploy Firebase Rules. Nếu trang quản trị báo lỗi đồng bộ, hãy kiểm tra Firebase project, đăng nhập, email trong Rules và trạng thái deploy Rules.
 
 ## Tự nhận bản cập nhật sau khi GitHub deploy
 
