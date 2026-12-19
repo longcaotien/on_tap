@@ -16,6 +16,17 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    function validAccessPolicy() {
+      return request.resource.data.keys().hasOnly(['mode', 'allowedEmails', 'blockedEmails', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['mode', 'allowedEmails', 'blockedEmails', 'updatedAt'])
+        && request.resource.data.mode in ['all', 'allowlist']
+        && request.resource.data.allowedEmails is list
+        && request.resource.data.allowedEmails.size() <= 500
+        && request.resource.data.blockedEmails is list
+        && request.resource.data.blockedEmails.size() <= 500
+        && request.resource.data.updatedAt == request.time;
+    }
+
     function validQuestionReport() {
       return request.resource.data.keys().hasOnly([
           'questionId', 'subject', 'topic', 'prompt', 'reason', 'details', 'status', 'createdAt', 'reporterEmail'
@@ -43,6 +54,13 @@ service cloud.firestore {
       // Public learning content. It is not private and must not contain secrets.
       allow read: if true;
       allow create, update: if isVerifiedAdmin() && validContentDocument();
+      allow delete: if false;
+    }
+
+    match /siteConfig/access {
+      // Read from the static client to apply a UI-only gate; the email lists are therefore public.
+      allow read: if true;
+      allow create, update: if isVerifiedAdmin() && validAccessPolicy();
       allow delete: if false;
     }
 

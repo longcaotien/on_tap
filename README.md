@@ -60,6 +60,10 @@ Khi EmailJS được cấu hình, người học gửi báo cáo ngay trong tran
 
 Khi đủ ba biến EmailJS, báo cáo được gửi qua email; Realtime Database chỉ là bản lưu tùy chọn. Nếu EmailJS chưa cấu hình, website vẫn dùng Realtime Database hoặc Firestore làm phương án dự phòng. Gói miễn phí EmailJS có hạn mức riêng; kiểm tra Usage và bật giới hạn chống lạm dụng.
 
+## Quyền truy cập trang
+
+Trong trang quản trị, tab **Quyền truy cập** cho phép chọn mở cho tất cả hoặc chỉ email được duyệt, đồng thời quản lý danh sách email chặn/cho phép. Cần triển khai `firestore.rules` để tài khoản quản trị mới được sửa chính sách. Vì website hiện chạy tĩnh trên GitHub Pages, danh sách email được đọc ở trình duyệt (công khai), kiểm tra chỉ ẩn giao diện và có thể bị vượt qua; không thể chặn IP hoặc dải mạng ở cấu hình hiện tại. Không dùng tính năng này như ranh giới bảo mật.
+
 ## Đồng bộ nội dung và Rules Firebase
 
 Firestore tiếp tục đồng bộ môn học, bài học và câu hỏi override. Tạo Firestore Database trong cùng project Firebase nếu chưa có. Nếu muốn lưu bản sao báo cáo trong admin, tạo Realtime Database ở chế độ khóa, thêm URL vào `VITE_FIREBASE_DATABASE_URL`, và kiểm tra email trong `database.rules.json`, `firestore.rules`, `storage.rules` khớp với `VITE_ADMIN_EMAIL`.
