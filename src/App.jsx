@@ -25,6 +25,10 @@ const LESSONS_KEY = 'ontap-hub-lessons-v1';
 const PROGRESS_KEY = 'ontap-hub-progress-v1';
 const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@example.com').toLowerCase();
 const USE_REALTIME_REPORTS = Boolean(import.meta.env.VITE_FIREBASE_DATABASE_URL);
+const EMAILJS_SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID || '';
+const EMAILJS_TEMPLATE_ID = import.meta.env.VITE_EMAILJS_TEMPLATE_ID || '';
+const EMAILJS_PUBLIC_KEY = import.meta.env.VITE_EMAILJS_PUBLIC_KEY || '';
+const USE_EMAIL_REPORTS = Boolean(EMAILJS_SERVICE_ID && EMAILJS_TEMPLATE_ID && EMAILJS_PUBLIC_KEY);
 
 function readStore(key, fallback) {
   try { const value = JSON.parse(localStorage.getItem(key)); return value ?? fallback; } catch { return fallback; }
@@ -433,6 +437,44 @@ function App() {
     let timer;
     try {
       const submit = async () => {
+        if (USE_EMAIL_REPORTS) {
+          const controller = new AbortController();
+          const requestTimer = setTimeout(() => controller.abort(), 12000);
+          let emailResponse;
+          try {
+            emailResponse = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({
+                service_id: EMAILJS_SERVICE_ID,
+                template_id: EMAILJS_TEMPLATE_ID,
+                user_id: EMAILJS_PUBLIC_KEY,
+                template_params: {
+                  question_id: report.questionId,
+                  subject: report.subject,
+                  topic: report.topic,
+                  prompt: report.prompt,
+                  reason: report.reason,
+                  details: report.details || '(Không có mô tả thêm)',
+                  reported_at: new Date().toLocaleString('vi-VN'),
+                  site_url: `${window.location.origin}${window.location.pathname}`,
+                },
+              }),
+            });
+          } finally { clearTimeout(requestTimer); }
+          if (!emailResponse.ok) {
+            const serviceMessage = (await emailResponse.text()).slice(0, 300);
+            throw Object.assign(new Error(`Email service returned ${emailResponse.status}: ${serviceMessage}`), { code: 'emailjs-rejected' });
+          }
+          // Keep an in-app admin copy when RTDB is configured; email remains the primary delivery.
+          if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
+            const { ref, push, set, serverTimestamp } = realtimeApi;
+            set(push(ref(realtimeDb, 'questionReports')), { ...report, createdAt: serverTimestamp() })
+              .catch((archiveError) => console.warn('Email sent, but the in-app report archive could not be written', archiveError));
+          }
+          return;
+        }
         if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
           const { ref, push, set, serverTimestamp } = realtimeApi;
           const reportRef = push(ref(realtimeDb, 'questionReports'));
@@ -454,6 +496,9 @@ function App() {
       console.error('Question report submission failed', error);
       const code = String(error?.code || '').toLowerCase();
       const message = String(error?.message || '').toLowerCase();
+      if (USE_EMAIL_REPORTS && error?.name === 'AbortError') throw new Error('EmailJS quá thời gian chờ. Chưa xác nhận email đã được gửi; kiểm tra mạng rồi thử lại sau.');
+      if (USE_EMAIL_REPORTS && code.includes('emailjs-rejected')) throw new Error('EmailJS từ chối gửi. Kiểm tra Service ID, Template ID, Public Key, địa chỉ nhận trong template và giới hạn tài khoản EmailJS.');
+      if (USE_EMAIL_REPORTS && (message.includes('failed to fetch') || message.includes('networkerror'))) throw new Error('Không kết nối được EmailJS. Kiểm tra mạng và thêm https://longcaotien.github.io vào Allowed Origins của EmailJS.');
       if (code.includes('resource-exhausted') || message.includes('quota exceeded') || message.includes('quota-exceeded')) {
         throw new Error('Dịch vụ nhận báo cáo đã hết hạn mức (resource-exhausted). Báo cáo chưa được xác nhận là đã gửi. Kiểm tra Firebase Console → Realtime Database hoặc Firestore → Usage/Billing; chờ quota miễn phí được làm mới hoặc dùng backend khác. Tránh gửi lặp liên tục.');
       }
@@ -560,7 +605,7 @@ function App() {
       </header>
       <div className="page-content">
         {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi)} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
