@@ -53,8 +53,8 @@ Khi triển khai bằng GitHub Actions, thêm các biến Firebase và EmailJS c
 
 Khi EmailJS được cấu hình, người học gửi báo cáo ngay trong trang luyện tập; email được gửi tới người nhận cố định trong EmailJS template. Nếu `VITE_FIREBASE_DATABASE_URL` cũng được cấu hình, ứng dụng lưu thêm một bản sao trong Realtime Database để xem ở trang admin.
 
-1. Tạo tài khoản EmailJS, thêm email admin làm Email Service, rồi tạo template mới. Đặt trường **To Email** cố định cho email admin — không lấy người nhận từ dữ liệu do người học nhập. Đặt **Reply To** là `{{email}}` để admin có thể trả lời người gửi.
-2. Trong template, dùng các tham số: `{{question_id}}`, `{{subject}}`, `{{topic}}`, `{{prompt}}`, `{{reason}}`, `{{details}}`, `{{email}}`, `{{reported_at}}`, `{{site_url}}`. Email người gửi là tùy chọn.
+1. Tạo tài khoản EmailJS, thêm email admin làm Email Service, rồi tạo template mới. Đặt trường **To Email** cố định cho email admin — không lấy người nhận từ dữ liệu do người học nhập. Đặt **Reply To** là `{{email}}` để admin có thể trả lời người gửi. Nếu người học chưa đăng nhập, giá trị email sẽ để trống.
+2. Trong template, dùng các tham số: `{{question_id}}`, `{{subject}}`, `{{topic}}`, `{{prompt}}`, `{{reason}}`, `{{details}}`, `{{email}}`, `{{reported_at}}`, `{{site_url}}`. Khi người học đăng nhập Google trên website, ứng dụng tự lấy email tài khoản Firebase Authentication; người học không cần nhập lại.
 3. Trong GitHub Actions Variables, thêm `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID` và `VITE_EMAILJS_PUBLIC_KEY`. Chỉ dùng Public Key dành cho client; không đưa SMTP password hay private key vào website.
 4. Trong EmailJS, thêm `https://longcaotien.github.io` vào Allowed Origins. Chạy lại workflow Pages để build bundle với các biến mới.
 
