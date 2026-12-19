@@ -66,6 +66,15 @@ function useSyncedLocalState(key, fallback, normalize) {
   return [value, setValue];
 }
 function contentSignature(subjects, lessons) { return JSON.stringify({ subjects, lessons }); }
+const validEmailAddress = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+function normalizeAccessPolicy(value = {}) {
+  const normalizeList = (items) => [...new Set((Array.isArray(items) ? items : []).map((email) => String(email).trim().toLowerCase()).filter((email) => email.length <= 254 && validEmailAddress(email)))].slice(0, 500);
+  return {
+    mode: value.mode === 'allowlist' ? 'allowlist' : 'all',
+    allowedEmails: normalizeList(value.allowedEmails),
+    blockedEmails: normalizeList(value.blockedEmails),
+  };
+}
 function IconFor({ name, size = 22, ...props }) {
   const common = { size, strokeWidth: 1.8, ...props };
   if (name === 'leaf') return <Leaf {...common} />;
@@ -145,6 +154,9 @@ function App() {
   const [remoteReady, setRemoteReady] = useState(false);
   const [questionOverrides, setQuestionOverrides] = useState([]);
   const [questionReports, setQuestionReports] = useState([]);
+  const [accessPolicy, setAccessPolicy] = useState({ mode: 'all', allowedEmails: [], blockedEmails: [] });
+  const [accessPolicyReady, setAccessPolicyReady] = useState(false);
+  const [accessPolicyError, setAccessPolicyError] = useState('');
   const [cloudContentError, setCloudContentError] = useState('');
   const [updateVersion, setUpdateVersion] = useState('');
   const latestContent = useRef({ subjects, lessons });
@@ -275,6 +287,27 @@ function App() {
       setCloudContentError('Không đọc được câu hỏi cloud. Kiểm tra kết nối Firestore và Rules.');
     });
   }, [db, firestoreApi, page, firestoreAdmin, practiceSubject, practiceLessonQuestions.length]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!db || !firestoreApi) {
+      setAccessPolicyReady(true);
+      setAccessPolicyError('Firebase Firestore chưa được cấu hình; danh sách truy cập chưa thể đồng bộ.');
+      return;
+    }
+    const { doc, onSnapshot } = firestoreApi;
+    setAccessPolicyReady(false);
+    setAccessPolicyError('');
+    return onSnapshot(doc(db, 'siteConfig', 'access'), (snapshot) => {
+      setAccessPolicy(normalizeAccessPolicy(snapshot.exists() ? snapshot.data() : {}));
+      setAccessPolicyReady(true);
+      setAccessPolicyError('');
+    }, (error) => {
+      console.error('Access policy listener failed', error);
+      setAccessPolicyReady(true);
+      setAccessPolicyError('Không đọc được danh sách truy cập. Đang mở trang theo chế độ mặc định; kiểm tra Firestore Rules.');
+    });
+  }, [db, firestoreApi, authReady]);
 
   useEffect(() => {
     if (!firestoreAdmin || (USE_REALTIME_REPORTS && (!realtimeDb || !realtimeApi))) { setQuestionReports([]); return; }
@@ -523,6 +556,15 @@ function App() {
     }
     setToast('Đã gửi báo cáo câu hỏi cho quản trị viên.');
   }
+  async function saveAccessPolicy(nextPolicy) {
+    if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Cần đăng nhập bằng tài khoản quản trị đã xác minh và kết nối Firestore.');
+    const normalized = normalizeAccessPolicy(nextPolicy);
+    normalized.blockedEmails = normalized.blockedEmails.filter((email) => email !== ADMIN_EMAIL);
+    const { doc, serverTimestamp, setDoc } = firestoreApi;
+    await setDoc(doc(db, 'siteConfig', 'access'), { ...normalized, updatedAt: serverTimestamp() });
+    setAccessPolicy(normalized);
+    setToast('Đã lưu chính sách truy cập.');
+  }
   async function resolveQuestionReport(report, status = 'reviewed', reviewNote = '') {
     if (!firestoreAdmin) throw new Error('Bạn chưa có quyền xử lý báo cáo.');
     if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
@@ -570,6 +612,10 @@ function App() {
   function resetProgress() { if (window.confirm('Đặt lại tiến độ trên thiết bị này?')) { setProgress({}); setToast('Đã đặt lại tiến độ'); } }
 
   const currentPageTitle = ({ home: 'Tổng quan', practice: 'Luyện tập', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
+  const signedInEmail = String(user?.email || '').trim().toLowerCase();
+  const accessDenied = !admin && (accessPolicy.blockedEmails.includes(signedInEmail) || (accessPolicy.mode === 'allowlist' && (!signedInEmail || !accessPolicy.allowedEmails.includes(signedInEmail))));
+  if (!accessPolicyReady) return <AccessStatusPage message="Đang kiểm tra quyền truy cập…" />;
+  if (accessDenied) return <><AccessDeniedPage email={signedInEmail} blocked={accessPolicy.blockedEmails.includes(signedInEmail)} onLogin={() => { setAuthError(''); setModal('login'); }} onLogout={logout} />{modal === 'login' && <LoginModal onClose={() => setModal('')} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} />}</>;
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
       <button className="brand" onClick={() => goTo('home')} aria-label="Về trang chủ">
@@ -613,7 +659,7 @@ function App() {
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
-        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
+        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} accessPolicy={accessPolicy} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
       </div>
       <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 266 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
@@ -704,8 +750,8 @@ function StatsPage({ subjects, progress, completed, overall, onReset }) {
 }
 
 function AdminPage({
-  subjects, lessons, syncStatus, questionOverrides, questionReports, cloudError,
-  onSaveQuestion, onArchiveQuestion, onResolveReport,
+  subjects, lessons, syncStatus, questionOverrides, questionReports, accessPolicy, accessPolicyReady, accessPolicyError, cloudError,
+  onSaveAccessPolicy, onSaveQuestion, onArchiveQuestion, onResolveReport,
   onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson,
   onToggleSubject, onToggleLesson, onAddSubject, onAddLesson,
 }) {
@@ -729,6 +775,7 @@ function AdminPage({
       <button className={tab === 'lessons' ? 'active' : ''} onClick={() => setTab('lessons')}>Bài học <span>{lessons.length}</span></button>
       <button className={tab === 'questions' ? 'active' : ''} onClick={() => setTab('questions')}>Câu hỏi & đáp án</button>
       <button className={tab === 'reports' ? 'active' : ''} onClick={() => setTab('reports')}>Báo cáo lỗi <span>{pendingReports}</span></button>
+      <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>Quyền truy cập</button>
     </div>
     {tab === 'subjects' && <>
       <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">DANH SÁCH LIÊN KẾT</span><h3>Các môn học</h3></div><button className="primary-button" onClick={onAddSubject}><Plus size={16} /> Thêm môn học</button></div>
@@ -740,8 +787,84 @@ function AdminPage({
     </>}
     {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage overrides={questionOverrides} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} cloudError={cloudError} /></Suspense>}
     {tab === 'reports' && <QuestionReportsPanel reports={questionReports} onResolve={onResolveReport} />}
+    {tab === 'access' && <AccessControlPanel policy={accessPolicy} ready={accessPolicyReady} loadError={accessPolicyError} onSave={onSaveAccessPolicy} />}
     <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Dữ liệu chính đã đồng bộ lên Firestore. Câu hỏi và báo cáo cũng cần Firestore Rules được triển khai.' : 'Thay đổi cục bộ có thể không xuất hiện trên thiết bị khác cho tới khi Firebase/Firestore đã kết nối và báo “Đã đồng bộ”.'}</div>
   </>;
+}
+
+function AccessControlPanel({ policy, ready, loadError, onSave }) {
+  const [mode, setMode] = useState(policy.mode);
+  const [allowedEmails, setAllowedEmails] = useState(policy.allowedEmails);
+  const [blockedEmails, setBlockedEmails] = useState(policy.blockedEmails);
+  const [emailInput, setEmailInput] = useState('');
+  const [listTarget, setListTarget] = useState('blocked');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    setMode(policy.mode);
+    setAllowedEmails(policy.allowedEmails);
+    setBlockedEmails(policy.blockedEmails);
+  }, [policy]);
+  function addEmail(event) {
+    event.preventDefault();
+    const entries = emailInput.split(/[\s,;]+/).map((email) => email.trim().toLowerCase()).filter(Boolean);
+    if (!entries.length || entries.some((email) => !validEmailAddress(email) || email.length > 254)) {
+      setError('Nhập địa chỉ email hợp lệ (có thể phân cách nhiều email bằng dấu phẩy).');
+      return;
+    }
+    if (listTarget === 'blocked' && entries.includes(ADMIN_EMAIL)) {
+      setError('Không thể thêm email quản trị viên vào danh sách chặn.');
+      return;
+    }
+    const current = listTarget === 'allowed' ? allowedEmails : blockedEmails;
+    const merged = [...new Set([...current, ...entries])];
+    if (merged.length > 500) {
+      setError('Mỗi danh sách tối đa 500 email.');
+      return;
+    }
+    (listTarget === 'allowed' ? setAllowedEmails : setBlockedEmails)(merged);
+    setEmailInput('');
+    setError('');
+    setNotice(`${entries.length} email đã được thêm vào danh sách nháp. Nhấn Lưu để áp dụng.`);
+  }
+  async function save() {
+    setSaving(true); setError(''); setNotice('');
+    try {
+      await onSave({ mode, allowedEmails, blockedEmails });
+      setNotice('Đã lưu chính sách truy cập lên Firestore.');
+    } catch (saveError) {
+      setError(saveError.message || 'Không thể lưu danh sách.');
+    } finally { setSaving(false); }
+  }
+  function removeEmail(target, email) {
+    (target === 'allowed' ? setAllowedEmails : setBlockedEmails)((current) => current.filter((entry) => entry !== email));
+  }
+  return <section className="access-control-panel">
+    <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">EMAIL ACCESS</span><h3>Quản lý quyền truy cập</h3></div><button className="primary-button" onClick={save} disabled={saving || !ready || Boolean(loadError)}><Check size={15} />{saving ? 'Đang lưu…' : 'Lưu chính sách'}</button></div>
+    <div className="access-warning"><ShieldCheck size={17} /><div><b>Chế độ giới hạn trên GitHub Pages</b><p>Danh sách email được đọc ở trình duyệt và có thể bị xem hoặc vượt qua. Cách này chỉ ẩn giao diện, không chặn IP/địa chỉ mạng và không bảo vệ nội dung đã tải xuống. Muốn chặn thật cần backend/edge server.</p></div></div>
+    {loadError && <div className="admin-cloud-error">{loadError}</div>}
+    <fieldset className="access-mode-fieldset"><legend>Ai được vào trang?</legend>
+      <label className={`access-mode-option ${mode === 'all' ? 'selected' : ''}`}><input type="radio" name="access-mode" checked={mode === 'all'} onChange={() => setMode('all')} /><span><b>Cho tất cả mọi người</b><small>Tài khoản có email trong danh sách chặn bị ẩn giao diện. Khách có thể bỏ qua chặn vì website không xác minh IP.</small></span></label>
+      <label className={`access-mode-option ${mode === 'allowlist' ? 'selected' : ''}`}><input type="radio" name="access-mode" checked={mode === 'allowlist'} onChange={() => setMode('allowlist')} /><span><b>Chỉ email trong danh sách cho phép</b><small>Người học cần đăng nhập Google bằng đúng email đã thêm. Danh sách chặn luôn được ưu tiên.</small></span></label>
+    </fieldset>
+    <form className="access-add-form" onSubmit={addEmail}><label htmlFor="access-email-input">Thêm email</label><div><select aria-label="Chọn danh sách" value={listTarget} onChange={(event) => setListTarget(event.target.value)}><option value="blocked">Chặn email</option><option value="allowed">Cho phép email</option></select><input id="access-email-input" type="text" value={emailInput} onChange={(event) => setEmailInput(event.target.value)} placeholder="hocvien@example.com" autoComplete="off" /><button className="outline-button" type="submit"><Plus size={15} /> Thêm</button></div><small>Có thể nhập nhiều email, cách nhau bằng dấu phẩy hoặc dấu cách.</small></form>
+    {error && <div className="auth-error">{error}</div>}{notice && <div className="access-success">{notice}</div>}
+    <div className="access-lists-grid"><EmailAccessList title="Email bị chặn" description="Các tài khoản này sẽ thấy màn hình hạn chế." items={blockedEmails} type="blocked" onRemove={removeEmail} /><EmailAccessList title="Email được cho phép" description={mode === 'allowlist' ? 'Chỉ các email này được vào khi bật chế độ giới hạn.' : 'Chỉ có hiệu lực khi chọn chế độ danh sách cho phép.'} items={allowedEmails} type="allowed" onRemove={removeEmail} /></div>
+    <p className="access-admin-note"><LockKeyhole size={14} /> Tài khoản quản trị viên luôn được miễn chặn. Các thay đổi chỉ có hiệu lực sau khi nhấn “Lưu chính sách”.</p>
+  </section>;
+}
+
+function EmailAccessList({ title, description, items, type, onRemove }) {
+  return <div className="access-list-card"><div><h4>{title} <span>{items.length}</span></h4><small>{description}</small></div>{items.length ? <ul>{items.map((email) => <li key={email}><span>{email}</span><button className="row-action danger" title="Xóa email" aria-label={`Xóa ${email}`} onClick={() => onRemove(type, email)}><Trash2 size={14} /></button></li>)}</ul> : <p className="access-empty">Danh sách đang trống.</p>}</div>;
+}
+
+function AccessStatusPage({ message }) {
+  return <div className="access-gate-page"><div className="access-gate-card"><div className="login-mark"><LockKeyhole size={23} /></div><span className="eyebrow">GÓC ÔN TẬP</span><h1>{message}</h1><p>Vui lòng chờ trong giây lát.</p></div></div>;
+}
+
+function AccessDeniedPage({ email, blocked, onLogin, onLogout }) {
+  return <div className="access-gate-page"><div className="access-gate-card"><div className="login-mark"><LockKeyhole size={23} /></div><span className="eyebrow">GIỚI HẠN TRUY CẬP</span><h1>{blocked ? 'Tài khoản này đang bị chặn.' : 'Trang chỉ dành cho email được duyệt.'}</h1><p>{email ? `Tài khoản hiện tại: ${email}.` : 'Hãy đăng nhập Google bằng email nằm trong danh sách được phép.'}</p>{email ? <button className="outline-button" onClick={onLogout}>Đăng xuất / đổi tài khoản</button> : <button className="primary-button" onClick={onLogin}>Đăng nhập Google <ArrowRight size={15} /></button>}<small>Đây là giới hạn giao diện trên website tĩnh; không phải cơ chế chặn bảo mật.</small></div></div>;
 }
 
 function QuestionReportsPanel({ reports, onResolve }) {
