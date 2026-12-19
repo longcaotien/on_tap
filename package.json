@@ -16,8 +16,10 @@
     "@firebase/database": "1.1.5",
     "@firebase/firestore": "4.17.2",
     "@firebase/storage": "0.14.5",
+    "gsap": "^3.15.1",
     "katex": "^0.19.1",
     "lucide-react": "^0.468.0",
+    "motion": "^15.0.3",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   },
