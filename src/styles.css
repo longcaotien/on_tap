@@ -42,3 +42,41 @@
 @media(max-width:560px){.active-user-row{gap:7px;padding:9px}.active-block-button{min-width:48px;padding:0 6px}}
 /* Motion and interaction polish inspired by Anime.js. */
 .admin-tab-view{display:grid;gap:16px;min-width:0}.admin-tabs-wrap{gap:clamp(8px,1.2vw,16px);flex-wrap:wrap}.admin-tabs-wrap button{white-space:nowrap;border-radius:7px 7px 0 0;padding:9px 8px 11px;transition:color .2s,background .2s}.admin-tabs-wrap button:hover{color:#4e6e55;background:#f4f6f0}.hero-card{transition:box-shadow .3s ease,background-color .3s ease}.hero-card:hover{box-shadow:0 8px 28px #3c5a4218,0 3px 0 #c4d4c5}.hero-art{transform-origin:58% 50%;will-change:transform}.subject-card,.lesson-row,.schedule-item{transition:transform .24s cubic-bezier(.2,.8,.2,1),box-shadow .24s,border-color .24s}.subject-card:hover{transform:translateY(-4px) scale(1.008)}.lesson-row:hover,.schedule-item:hover{transform:translateY(-2px);box-shadow:0 6px 20px #2e422c0d}.primary-button,.outline-button,.hero-button,.card-open,.top-login{transition:transform .18s ease,box-shadow .18s ease,background-color .18s ease,color .18s ease}.primary-button:hover:not(:disabled),.hero-button:hover,.card-open:hover:not(:disabled),.top-login:hover{transform:translateY(-2px);box-shadow:0 5px 14px #30463320}.nav-item,.side-subject,.admin-tabs button{transition:background-color .2s,color .2s,transform .2s}.admin-tab-view>*{min-width:0}
+
+
+/* ===== Nâng cấp chuyển động (GSAP + Motion) ===== */
+.page-motion{min-width:0}
+.dashboard-scope{min-width:0}
+
+/* Chỉ báo menu trượt giữa các mục (Motion layoutId) */
+.nav-item{position:relative;isolation:isolate}
+.nav-item.selected{background:transparent;box-shadow:none}
+.nav-pill{position:absolute;inset:0;z-index:-1;border-radius:9px;background:#eaf0e9;box-shadow:inset 3px 0 #6c9576;pointer-events:none}
+.nav-item>svg{transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.nav-item:hover>svg{transform:translateX(2px) scale(1.06)}
+
+/* Toast do Motion điều khiển transform nên bỏ căn giữa bằng translate */
+.toast{left:0;right:0;margin-inline:auto;width:max-content;max-width:calc(100vw - 32px);transform:none;animation:none;white-space:normal}
+
+/* Thẻ môn học: GSAP nghiêng 3D, CSS chỉ lo bóng đổ */
+.subject-card{transition:box-shadow .25s ease,border-color .25s ease;transform-style:preserve-3d;will-change:transform}
+.subject-card:hover{transform:none;box-shadow:0 12px 28px color-mix(in srgb,var(--accent) 18%,transparent),0 2px 0 color-mix(in srgb,var(--accent) 14%,#fff);border-color:color-mix(in srgb,var(--accent) 38%,#fff)}
+.subject-card .card-decoration{transition:transform .5s cubic-bezier(.22,1,.36,1),opacity .3s}
+.subject-card:hover .card-decoration{transform:rotate(18deg) scale(1.15)}
+.subject-card .subject-icon{transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.subject-card:hover .subject-icon{transform:rotate(-8deg) scale(1.08)}
+
+/* Phản hồi khi bấm và rê chuột */
+.hero-button,.primary-button,.card-open,.quick-link,.text-link,.schedule-link,.filter-pills button{transition:transform .14s ease,background-color .2s,box-shadow .2s,color .2s}
+.primary-button:active:not(:disabled),.card-open:active:not(:disabled),.filter-pills button:active{transform:scale(.97)}
+.card-open svg,.text-link svg,.quick-link svg,.schedule-link svg,.hero-button svg{transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.card-open:hover:not(:disabled) svg,.text-link:hover svg,.quick-link:hover svg,.schedule-link:hover svg,.hero-button:hover svg{transform:translateX(4px)}
+.lesson-row{transition:background-color .2s,padding .25s cubic-bezier(.22,1,.36,1)}
+.lesson-row:hover{background:#f7f5ee;padding-left:8px}
+.lesson-row .lesson-arrow{transition:transform .25s cubic-bezier(.22,1,.36,1),opacity .2s;opacity:.55}
+.lesson-row:hover .lesson-arrow{transform:translateX(4px);opacity:1}
+.search-box{transition:box-shadow .25s,border-color .25s,background-color .25s}
+.search-box:focus-within{box-shadow:0 0 0 3px #d9895a33;border-color:#d9895a}
+.notification-button i{animation:notifyPulse 2.4s ease-in-out infinite}
+.live-dot{animation:notifyPulse 2s ease-in-out infinite}
+@keyframes notifyPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}

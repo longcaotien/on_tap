@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
+import { MotionProvider } from './motion/index.jsx';
 import './styles.css';
 
 class AppErrorBoundary extends React.Component {
@@ -56,5 +57,5 @@ if (root) {
     currentUrl.searchParams.delete('_boot');
     window.history.replaceState({}, '', currentUrl.href);
   }
-  createRoot(root).render(<React.StrictMode><AppErrorBoundary><App /></AppErrorBoundary></React.StrictMode>);
+  createRoot(root).render(<React.StrictMode><AppErrorBoundary><MotionProvider><App /></MotionProvider></AppErrorBoundary></React.StrictMode>);
 }

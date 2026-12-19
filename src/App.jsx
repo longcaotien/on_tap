@@ -5,6 +5,8 @@ import {
   LayoutDashboard, Leaf, LogOut, Menu, Plus, Search, Settings2, ShieldCheck, ImagePlus,
   Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, useTilt } from './motion/index.jsx';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
 import { animate, stagger } from 'animejs';
@@ -930,6 +932,8 @@ function App() {
         </div>
       </header>
       <div className="page-content">
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate" exit="exit">
         {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
         {page === 'practice' && !hasGoogleLogin(user) && <div className="practice-locked"><span><LockKeyhole size={24}/></span><h2>Cần đăng nhập Google</h2><p>Đăng nhập bằng tài khoản Google/Gmail đã xác minh để tải ngân hàng câu hỏi.</p><button className="check-answer-button" onClick={() => { setAuthError(''); setModal('login'); }}>Đăng nhập Google <ArrowRight size={15}/></button></div>}
         {page === 'practice' && hasGoogleLogin(user) && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} bankQuestions={bankQuestions} bankLoading={bankLoading} bankError={bankQuestionError} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
@@ -937,39 +941,45 @@ function App() {
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
         {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} activeUsers={activeUsers} activeUsersError={activeUsersError} onBlockActiveUser={blockActiveUser} accessPolicy={accessPolicy} accessEntries={accessEntries} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
+        </motion.div>
+        </AnimatePresence>
       </div>
       <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 266 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
     {modal === 'login' && <LoginModal onClose={() => setModal('')} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} />}
     {modal === 'subject' && <SubjectModal subject={editing} onClose={() => { setModal(''); setEditing(null); }} onSave={saveSubject} />}
     {modal === 'lesson' && <LessonModal lesson={editing} subjects={subjects} onClose={() => { setModal(''); setEditing(null); }} onSave={saveLesson} />}
-    {toast && <div className="toast"><span><Check size={16} /></span>{toast}</div>}
+    <AnimatePresence>{toast && <motion.div className="toast" key="toast" role="status" variants={toastMotion} initial="initial" animate="animate" exit="exit"><span><Check size={16} /></span>{toast}</motion.div>}</AnimatePresence>
   </div>;
 }
 
 function NavButton({ icon, label, selected, onClick, count }) {
-  return <button className={`nav-item ${selected ? 'selected' : ''}`} onClick={onClick}>{icon}<span>{label}</span>{count !== undefined && <small>{count}</small>}</button>;
+  return <button className={`nav-item ${selected ? 'selected' : ''}`} onClick={onClick}>{selected && <motion.i layoutId="nav-pill" className="nav-pill" transition={navPillSpring} />}{icon}<span>{label}</span>{count !== undefined && <small>{count}</small>}</button>;
 }
 
 function Dashboard({ subjects, lessons, progress, overall, completed, onPage, onStart, onOpenSubject, onSetFilter, onQuery }) {
   const hour = new Date().getHours();
   const greeting = hour < 11 ? 'Chào buổi sáng' : hour < 17 ? 'Chào buổi chiều' : 'Chào buổi tối';
   const day = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  return <>
+  const scope = useRef(null);
+  const heroButton = useRef(null);
+  useDashboardMotion(scope);
+  useMagnet(heroButton);
+  return <div className="dashboard-scope" ref={scope}>
     <div className="welcome-line"><span className="eyebrow"><span className="live-dot" /> {greeting} · {day}</span><button className="quick-link" onClick={() => onPage('schedule')}>Xem lịch học <ArrowRight size={14} /></button></div>
     <section className="hero-card">
-      <div className="hero-copy"><span className="hero-kicker"><Sparkles size={14} /> CHẬM MÀ CHẮC</span><h1>Mỗi ngày một chút,<br /><em>giỏi hơn một chút.</em></h1><p>Gom tất cả góc ôn tập của bạn vào một nơi.<br className="desktop-only" /> Chọn môn học và bắt đầu theo nhịp riêng.</p><button className="hero-button" onClick={() => { onSetFilter('Đang mở'); onQuery(''); onPage('subjects'); }}>Khám phá môn học <ArrowRight size={16} /></button><div className="hero-footnote"><span className="avatar-stack"><i>✿</i><i>✎</i><i>☼</i></span><span>Không áp lực. Cứ tiến lên.</span></div></div>
+      <div className="hero-copy"><span className="hero-kicker"><Sparkles size={14} /> CHẬM MÀ CHẮC</span><h1>Mỗi ngày một chút,<br /><em>giỏi hơn một chút.</em></h1><p>Gom tất cả góc ôn tập của bạn vào một nơi.<br className="desktop-only" /> Chọn môn học và bắt đầu theo nhịp riêng.</p><button className="hero-button" ref={heroButton} onClick={() => { onSetFilter('Đang mở'); onQuery(''); onPage('subjects'); }}>Khám phá môn học <ArrowRight size={16} /></button><div className="hero-footnote"><span className="avatar-stack"><i>✿</i><i>✎</i><i>☼</i></span><span>Không áp lực. Cứ tiến lên.</span></div></div>
       <div className="hero-art" aria-hidden="true"><div className="art-sun" /><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-book"><div className="book-page page-left"><i /><i /><i /></div><div className="book-page page-right"><i /><i /><i /></div><div className="book-spine" /></div><div className="art-leaf leaf-one">✳</div><div className="art-leaf leaf-two">✦</div><div className="art-label">TRANG MỚI<br /><b>CHỜ BẠN</b></div><div className="art-scribble">✧</div><div className="art-spark">✳</div></div>
       <div className="hero-paper-note"><span>HÔM NAY</span><b>là ngày tốt<br />để bắt đầu.</b><div>✦</div></div>
     </section>
     <section className="stat-strip">
-      <div className="stat-cell"><span className="stat-icon stat-purple"><BookOpen size={17} /></span><div><small>MÔN HỌC</small><strong>{subjects.length}<i> môn</i></strong></div></div>
+      <div className="stat-cell"><span className="stat-icon stat-purple"><BookOpen size={17} /></span><div><small>MÔN HỌC</small><strong><CountUp value={subjects.length} /><i> môn</i></strong></div></div>
       <span className="stat-separator" />
-      <div className="stat-cell"><span className="stat-icon stat-orange"><Target size={17} /></span><div><small>CÂU HỎI CÓ SẴN</small><strong>{subjects.reduce((total, subject) => total + Number(subject.lessons || 0), 0).toLocaleString('vi-VN')}<i> câu</i></strong></div></div>
+      <div className="stat-cell"><span className="stat-icon stat-orange"><Target size={17} /></span><div><small>CÂU HỎI CÓ SẴN</small><strong><CountUp value={subjects.reduce((total, subject) => total + Number(subject.lessons || 0), 0)} /><i> câu</i></strong></div></div>
       <span className="stat-separator" />
-      <div className="stat-cell"><span className="stat-icon stat-green"><Activity size={17} /></span><div><small>TIẾN ĐỘ CỦA BẠN</small><strong>{overall}<i>%</i></strong></div></div>
+      <div className="stat-cell"><span className="stat-icon stat-green"><Activity size={17} /></span><div><small>TIẾN ĐỘ CỦA BẠN</small><strong><CountUp value={overall} /><i>%</i></strong></div></div>
       <span className="stat-separator" />
-      <div className="stat-cell stat-small-progress"><div className="mini-progress"><div className="progress-ring" style={{ '--progress': `${overall}%` }}><span>{overall}%</span></div><div><small>ĐÃ LUYỆN</small><strong>{completed}<i> câu</i></strong></div></div><ArrowDownRight size={16} className="stat-trend" /></div>
+      <div className="stat-cell stat-small-progress"><div className="mini-progress"><div className="progress-ring" style={{ '--progress': `${overall}%` }}><span>{overall}%</span></div><div><small>ĐÃ LUYỆN</small><strong><CountUp value={completed} /><i> câu</i></strong></div></div><ArrowDownRight size={16} className="stat-trend" /></div>
     </section>
     <section className="section-block open-section">
       <div className="section-heading"><div><span className="eyebrow section-eyebrow">LỐI VÀO NHANH</span><h2>Bài đang mở <span className="tiny-star">✳</span></h2><p>Tiếp tục ôn tập từ những nơi bạn đang học.</p></div><button className="text-link" onClick={() => onPage('subjects')}>Tất cả môn học <ArrowRight size={15} /></button></div>
@@ -983,11 +993,13 @@ function Dashboard({ subjects, lessons, progress, overall, completed, onPage, on
       <div className="focus-card"><div className="focus-scribble">✳</div><span className="eyebrow">MẸO NHỎ HÔM NAY</span><h3>Học theo phiên<br />ngắn thôi nhé.</h3><p>25 phút tập trung, 5 phút nghỉ. Một nhịp nhỏ cũng tạo nên khác biệt lớn.</p><div className="focus-bottom"><span><Clock3 size={14} /> 25 phút</span><span className="focus-illustration">✎</span></div><div className="focus-stamp">NHẸ NHÀNG<br />MỖI NGÀY</div></div>
     </section>
     <div className="integration-note"><span className="integration-icon"><Link2 size={17} /></span><span><b>Ba môn học, một kho câu hỏi.</b> Câu hỏi, đáp án và lời giải đã được tích hợp trực tiếp trong khu vực Luyện tập.</span><button onClick={() => onPage('subjects')}>Tìm hiểu <ArrowRight size={14} /></button></div>
-  </>;
+  </div>;
 }
 
 function SubjectCard({ subject, progress = 0, index, onClick }) {
-  return <article className={`subject-card ${subject.color} card-index-${index % 3}`}>
+  const card = useRef(null);
+  useTilt(card);
+  return <article ref={card} className={`subject-card ${subject.color} card-index-${index % 3}`}>
     <div className="card-top"><span className="subject-icon"><IconFor name={subject.icon} size={21} /></span><span className={`open-pill ${subject.open ? '' : 'closed'}`}><i />{subject.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span></div>
     <span className="card-label">{subject.label}</span><h3>{subject.title}</h3><p className="subject-subtitle">{subject.subtitle}</p><p className="subject-description">{subject.description}</p>
     <div className="card-meta"><span><BookOpen size={14} /> {subject.chapters}</span><span><Target size={14} /> {subject.lessons} câu</span></div>
