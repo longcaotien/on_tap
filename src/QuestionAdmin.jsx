@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, BookOpen, Check, CheckCircle2, CircleHelp, FileQuestion, ImagePlus, Info, Pencil, Plus, Search, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
+import { Archive, BookOpen, Check, CheckCircle2, ChevronDown, CircleHelp, FileQuestion, ImagePlus, Info, Pencil, Plus, Search, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import bank from './data/questionBank.json';
 
 const subjectNames = { biology: 'Sinh học', physics: 'Vật lý', chemistry: 'Hóa học' };
