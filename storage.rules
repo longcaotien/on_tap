@@ -1,14 +1,19 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    function isVerifiedAdmin() {
+    function isVerifiedGoogleUser() {
       return request.auth != null
         && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function isVerifiedAdmin() {
+      return isVerifiedGoogleUser()
         && request.auth.token.email == 'longbao123789@gmail.com';
     }
 
     match /study-images/{allPaths=**} {
-      allow read: if true;
+      allow read: if isVerifiedGoogleUser();
       allow write: if isVerifiedAdmin()
         && request.resource.size <= 5 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
