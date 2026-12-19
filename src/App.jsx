@@ -41,6 +41,9 @@ function normalizeRecords(value, fallback, requiredFields) {
 function normalizeSubjects(value) { return normalizeRecords(value, subjectDefaults, ['id', 'title']); }
 function normalizeLessons(value) { return normalizeRecords(value, seedLessons, ['id', 'subjectId', 'title']); }
 function normalizeProgress(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+function hasGoogleLogin(user) {
+  return Boolean(user?.email && user.emailVerified && user.providerData?.some((provider) => provider.providerId === 'google.com'));
+}
 function useSyncedLocalState(key, fallback, normalize) {
   const [value, setValue] = useState(() => normalize(readStore(key, fallback)));
 
@@ -142,6 +145,7 @@ function App() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Tất cả');
   const [modal, setModal] = useState('');
+  const [pendingPractice, setPendingPractice] = useState(null);
   const [toast, setToast] = useState('');
   const [editing, setEditing] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
@@ -203,7 +207,6 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [updateVersion, page]);
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const pageContent = document.querySelector('.page-content');
     const sections = pageContent ? Array.from(pageContent.children) : [];
     if (!sections.length) return undefined;
@@ -217,7 +220,7 @@ function App() {
     return () => entrance.cancel();
   }, [page]);
   useEffect(() => {
-    if (page !== 'home' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    if (page !== 'home') return undefined;
     const art = document.querySelector('.hero-art');
     if (!art) return undefined;
     const float = animate(art, { y: [0, -5], duration: 2600, ease: 'inOutSine', loop: true, alternate: true });
@@ -526,18 +529,31 @@ function App() {
     if (window.location.pathname !== destination) window.history.pushState({}, '', destination);
     setPage(nextPage); setMobileNav(false); window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  function openPractice(subjectId = 'biology', type = 'all', lessonQuestions = []) {
+  function launchPractice(subjectId, type = 'all', lessonQuestions = [], progressSubjectId = '') {
     const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
     const subject = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === bankSubjectId || item.id === bankSubjectId);
     if (!subject || !subject.open || !['biology', 'physics', 'chemistry'].includes(bankSubjectId)) {
       setToast(subject ? `Môn ${subject.title} đang tạm khóa.` : 'Môn học này chưa có kho câu hỏi được tích hợp.');
       return false;
     }
+    if (progressSubjectId) {
+      const progressSubject = subjects.find((item) => item.id === progressSubjectId);
+      if (progressSubject) setProgress((current) => ({ ...current, [progressSubject.id]: Math.min(Number(progressSubject.lessons || 0), Number(current[progressSubject.id] || 0) + 1) }));
+    }
     setPracticeSubject(bankSubjectId);
     setPracticeType(type);
     setPracticeLessonQuestions(lessonQuestions);
     goTo('practice');
     return true;
+  }
+  function openPractice(subjectId = 'biology', type = 'all', lessonQuestions = [], progressSubjectId = '') {
+    if (!hasGoogleLogin(user)) {
+      setPendingPractice({ subjectId, type, lessonQuestions, progressSubjectId });
+      setAuthError('Đăng nhập bằng tài khoản Google/Gmail để vào khu vực kiểm tra và ôn tập.');
+      setModal('login');
+      return false;
+    }
+    return launchPractice(subjectId, type, lessonQuestions, progressSubjectId);
   }
   function openPracticeHub() {
     const current = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === practiceSubject || item.id === practiceSubject);
@@ -549,8 +565,18 @@ function App() {
   }
   async function googleLogin() {
     if (!auth) { setAuthError('Chưa có cấu hình Firebase. Hãy thêm các biến VITE_FIREBASE_* theo README để bật đăng nhập Google.'); return; }
-    try { await signInWithPopup(auth, new GoogleAuthProvider()); setModal(''); setToast('Đăng nhập thành công'); }
-    catch (error) { setAuthError(error.code === 'auth/popup-closed-by-user' ? 'Cửa sổ đăng nhập đã đóng.' : `Không thể đăng nhập: ${error.message}`); }
+    try {
+      const credential = await signInWithPopup(auth, new GoogleAuthProvider());
+      if (!hasGoogleLogin(credential.user)) { setAuthError('Hãy đăng nhập bằng tài khoản Google/Gmail để tiếp tục.'); return; }
+      setUser(credential.user);
+      setModal('');
+      setToast('Đăng nhập Google thành công');
+      const nextPractice = pendingPractice;
+      if (nextPractice) {
+        setPendingPractice(null);
+        launchPractice(nextPractice.subjectId, nextPractice.type, nextPractice.lessonQuestions, nextPractice.progressSubjectId);
+      }
+    } catch (error) { setAuthError(error.code === 'auth/popup-closed-by-user' ? 'Cửa sổ đăng nhập đã đóng.' : `Không thể đăng nhập: ${error.message}`); }
   }
   function previewLogin() { setUser({ email: 'preview@ontap.local', displayName: 'Admin bản xem trước', photoURL: '' }); setModal(''); setAuthError(''); setToast('Đã vào chế độ quản trị bản xem trước'); }
   async function logout() { if (auth) await signOut(auth); setUser(null); goTo('home'); setToast('Đã đăng xuất'); }
@@ -775,7 +801,6 @@ function App() {
     const subject = subjects.find((item) => item.id === lesson.subjectId);
     if (!subject) { setToast('Không tìm thấy môn học của bài này'); return; }
     if (!lesson.open || !subject.open) { setToast('Bài học hoặc môn này đang tạm khóa.'); return; }
-    setProgress((current) => ({ ...current, [subject.id]: Math.min(Number(subject.lessons || 0), Number(current[subject.id] || 0) + 1) }));
     const bankSubject = ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id;
     const lessonQuestions = (lesson.questions || []).filter((question) => question.prompt && question.answer).map((question, index) => ({
       id: question.id || `${lesson.id}-q${index + 1}`,
@@ -789,7 +814,7 @@ function App() {
       figure: question.imageUrl ? { kind: 'image', url: question.imageUrl } : undefined,
       rawHtml: false,
     }));
-    openPractice(subject.id, 'all', lessonQuestions);
+    openPractice(subject.id, 'all', lessonQuestions, subject.id);
   }
   function resetProgress() { if (window.confirm('Đặt lại tiến độ trên thiết bị này?')) { setProgress({}); setToast('Đã đặt lại tiến độ'); } }
 
@@ -938,7 +963,6 @@ function AdminPage({
   const [tab, setTab] = useState('subjects');
   const adminPanelRef = useRef(null);
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const panels = adminPanelRef.current ? Array.from(adminPanelRef.current.children) : [];
     if (!panels.length) return undefined;
     const entrance = animate(panels, { opacity: [0, 1], y: [10, 0], delay: stagger(32), duration: 360, ease: 'outQuint' });
@@ -1005,7 +1029,6 @@ function ActiveUsersPanel({ users = [], entries = [], loadError, onBlock }) {
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
     const rows = listRef.current ? Array.from(listRef.current.children) : [];
     if (!rows.length) return undefined;
     const entrance = animate(rows, { opacity: [0, 1], x: [12, 0], delay: stagger(35), duration: 320, ease: 'outQuint' });
@@ -1141,7 +1164,7 @@ function AdminLockPage({ onHome, onLogin }) { return <div className="admin-lock-
 function EmptyNotice({ text }) { return <div className="empty-notice"><span>✳</span><p>{text}</p></div>; }
 
 function LoginModal({ onClose, onGoogle, onPreview, preview, error }) {
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="login-modal modal-card"><button className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button><div className="login-mark"><BookOpen size={24} /></div><span className="eyebrow">CHÀO MỪNG BẠN TRỞ LẠI</span><h2>Mở trang học<br /><em>theo cách của bạn.</em></h2><p>Đăng nhập Google để tiếp tục với tài khoản của bạn.</p><button className="google-button" onClick={onGoogle}><span className="google-g">G</span> Tiếp tục với Google <ArrowRight size={16} /></button>{preview && <><div className="login-separator"><span />hoặc<span /></div><button className="preview-login" onClick={onPreview}>Dùng bản xem trước quản trị <ArrowRight size={15} /></button></>}{error && <div className="auth-error"><CircleHelp size={16} /><span>{error}</span></div>}<div className="login-foot"><LockKeyhole size={13} /> Đăng nhập thật yêu cầu cấu hình Firebase của bạn.</div></div></div>;
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="login-modal modal-card"><button className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button><div className="login-mark"><BookOpen size={24} /></div><span className="eyebrow">CHÀO MỪNG BẠN TRỞ LẠI</span><h2>Mở trang học<br /><em>theo cách của bạn.</em></h2><p>Đăng nhập bằng Gmail/Google để vào khu vực kiểm tra và ôn tập.</p><button className="google-button" onClick={onGoogle}><span className="google-g">G</span> Tiếp tục với Google <ArrowRight size={16} /></button>{preview && <><div className="login-separator"><span />hoặc<span /></div><button className="preview-login" onClick={onPreview}>Dùng bản xem trước quản trị <ArrowRight size={15} /></button></>}{error && <div className="auth-error"><CircleHelp size={16} /><span>{error}</span></div>}<div className="login-foot"><LockKeyhole size={13} /> Đăng nhập thật yêu cầu cấu hình Firebase của bạn.</div></div></div>;
 }
 
 function SubjectModal({ subject, onClose, onSave }) {
