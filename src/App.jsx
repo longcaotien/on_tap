@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
+import { animate, stagger } from 'animejs';
 const PracticePage = lazy(() => import('./Practice.jsx'));
 const QuestionAdminPage = lazy(() => import('./QuestionAdmin.jsx'));
 
@@ -201,6 +202,27 @@ function App() {
     const timer = window.setTimeout(() => applyReleaseUpdate(updateVersion), 1000);
     return () => window.clearTimeout(timer);
   }, [updateVersion, page]);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const pageContent = document.querySelector('.page-content');
+    const sections = pageContent ? Array.from(pageContent.children) : [];
+    if (!sections.length) return undefined;
+    const entrance = animate(sections, {
+      opacity: [0, 1],
+      y: [16, 0],
+      delay: stagger(42),
+      duration: 480,
+      ease: 'outQuint',
+    });
+    return () => entrance.cancel();
+  }, [page]);
+  useEffect(() => {
+    if (page !== 'home' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const art = document.querySelector('.hero-art');
+    if (!art) return undefined;
+    const float = animate(art, { y: [0, -5], duration: 2600, ease: 'inOutSine', loop: true, alternate: true });
+    return () => float.revert();
+  }, [page]);
   useEffect(() => {
     if (!authReady) return;
     if (!db) {
@@ -914,6 +936,14 @@ function AdminPage({
   onToggleSubject, onToggleLesson, onAddSubject, onAddLesson,
 }) {
   const [tab, setTab] = useState('subjects');
+  const adminPanelRef = useRef(null);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const panels = adminPanelRef.current ? Array.from(adminPanelRef.current.children) : [];
+    if (!panels.length) return undefined;
+    const entrance = animate(panels, { opacity: [0, 1], y: [10, 0], delay: stagger(32), duration: 360, ease: 'outQuint' });
+    return () => entrance.cancel();
+  }, [tab]);
   const statusLabels = { connecting: 'ĐANG KẾT NỐI', saving: 'ĐANG LƯU…', synced: 'ĐÃ ĐỒNG BỘ', offline: 'ĐANG NGOẠI TUYẾN', error: 'LỖI ĐỒNG BỘ', local: 'CHỈ TRÊN THIẾT BỊ', missing: 'CHƯA CÓ DỮ LIỆU CLOUD' };
   const syncMessage = syncStatus === 'synced'
     ? 'Firestore đang đồng bộ realtime tới mọi thiết bị. Sau khi lưu, học sinh nhận thay đổi mà không cần tải lại.'
@@ -936,6 +966,7 @@ function AdminPage({
       <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>Đang hoạt động</button>
       <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>Quyền truy cập</button>
     </div>
+    <div className="admin-tab-view" ref={adminPanelRef}>
     {tab === 'subjects' && <>
       <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">DANH SÁCH LIÊN KẾT</span><h3>Các môn học</h3></div><button className="primary-button" onClick={onAddSubject}><Plus size={16} /> Thêm môn học</button></div>
       <div className="admin-list">{subjects.map((subject) => <div className="admin-row" key={subject.id}><span className={`admin-row-icon ${subject.color}`}><IconFor name={subject.icon} size={19} /></span><div className="admin-row-main"><strong>{subject.title}</strong><small>{subject.source || subject.url}</small></div><span className="admin-count">{subject.lessons} câu</span><button className={`switch ${subject.open ? 'on' : ''}`} onClick={() => onToggleSubject(subject)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditSubject(subject)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveSubject(subject)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
@@ -948,6 +979,7 @@ function AdminPage({
     {tab === 'reports' && <QuestionReportsPanel reports={questionReports} onResolve={onResolveReport} />}
     {tab === 'users' && <ActiveUsersPanel users={activeUsers} entries={accessEntries} loadError={activeUsersError} onBlock={onBlockActiveUser} />}
     {tab === 'access' && <AccessControlPanel policy={accessPolicy} entries={accessEntries} ready={accessPolicyReady} loadError={accessPolicyError} onSave={onSaveAccessPolicy} />}
+    </div>
     <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Dữ liệu chính đã đồng bộ lên Firestore. Câu hỏi và báo cáo cũng cần Firestore Rules được triển khai.' : 'Thay đổi cục bộ có thể không xuất hiện trên thiết bị khác cho tới khi Firebase/Firestore đã kết nối và báo “Đã đồng bộ”.'}</div>
   </>;
 }
@@ -965,12 +997,20 @@ function isSessionRecent(entry, now = Date.now()) {
 }
 function ActiveUsersPanel({ users = [], entries = [], loadError, onBlock }) {
   const [now, setNow] = useState(Date.now());
+  const listRef = useRef(null);
   const [blocking, setBlocking] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 10_000);
     return () => window.clearInterval(timer);
   }, []);
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const rows = listRef.current ? Array.from(listRef.current.children) : [];
+    if (!rows.length) return undefined;
+    const entrance = animate(rows, { opacity: [0, 1], x: [12, 0], delay: stagger(35), duration: 320, ease: 'outQuint' });
+    return () => entrance.cancel();
+  }, [users.length]);
   const activeUsers = users.filter((entry) => isSessionRecent(entry, now)).sort((a, b) => sessionTimeMs(b) - sessionTimeMs(a));
   const decisions = new Map(entries.map((entry) => [String(entry.email || '').toLowerCase(), entry.decision]));
   async function block(email) {
@@ -984,7 +1024,7 @@ function ActiveUsersPanel({ users = [], entries = [], loadError, onBlock }) {
     <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">TRONG 2 PHÚT GẦN NHẤT</span><h3>{activeUsers.length} tài khoản đang hoạt động</h3></div><span className="active-live-indicator"><i /> CẬP NHẬT TRỰC TIẾP</span></div>
     <p className="active-users-note">Chỉ hiển thị tài khoản đã đăng nhập và đang mở website. Email chỉ admin đọc được; nút chặn áp dụng ngay cho phiên đang mở khi thiết bị còn kết nối.</p>
     {loadError && <div className="admin-cloud-error">{loadError}</div>}{error && <div className="auth-error">{error}</div>}
-    {activeUsers.length ? <div className="active-users-list">{activeUsers.map((entry) => {
+    {activeUsers.length ? <div className="active-users-list" ref={listRef}>{activeUsers.map((entry) => {
       const decision = decisions.get(String(entry.email || '').toLowerCase());
       const isAdminEmail = String(entry.email || '').toLowerCase() === ADMIN_EMAIL;
       const age = Math.max(0, Math.floor((now - sessionTimeMs(entry)) / 1000));
