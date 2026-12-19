@@ -62,7 +62,7 @@ Khi đủ ba biến EmailJS, báo cáo được gửi qua email; Realtime Databa
 
 ## Quyền truy cập trang
 
-Trong trang quản trị, tab **Quyền truy cập** cho phép chọn mở cho tất cả hoặc chỉ email được duyệt, đồng thời quản lý danh sách email chặn/cho phép. Cần triển khai `firestore.rules` để tài khoản quản trị mới được sửa chính sách. Vì website hiện chạy tĩnh trên GitHub Pages, danh sách email được đọc ở trình duyệt (công khai), kiểm tra chỉ ẩn giao diện và có thể bị vượt qua; không thể chặn IP hoặc dải mạng ở cấu hình hiện tại. Không dùng tính năng này như ranh giới bảo mật.
+Trong trang quản trị, tab **Quyền truy cập** cho phép chọn mở cho tất cả hoặc chỉ email được duyệt, đồng thời quản lý danh sách email chặn/cho phép. Chế độ truy cập được công khai cho website tĩnh, còn danh sách email ở collection `accessEntries` chỉ quản trị viên được liệt kê; người học đã đăng nhập chỉ truy vấn được mục khớp email tài khoản của chính họ theo Firestore Rules. Cần triển khai `firestore.rules` để dùng tính năng này. Vì website chạy tĩnh trên GitHub Pages, kiểm tra quyền ở giao diện vẫn có thể bị vượt qua và không thể chặn IP hoặc dải mạng; không dùng tính năng này như ranh giới bảo mật.
 
 ## Đồng bộ nội dung và Rules Firebase
 
