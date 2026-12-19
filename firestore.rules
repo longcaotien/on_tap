@@ -33,6 +33,16 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    function validActiveSession(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email', 'page', 'lastSeen'])
+        && request.resource.data.keys().hasAll(['email', 'page', 'lastSeen'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.page in ['home', 'practice', 'subjects', 'schedule', 'stats', 'admin']
+        && request.resource.data.lastSeen == request.time;
+    }
+
     function validQuestionReport() {
       return request.resource.data.keys().hasOnly([
           'questionId', 'subject', 'topic', 'prompt', 'reason', 'details', 'status', 'createdAt', 'reporterEmail'
@@ -83,6 +93,12 @@ service cloud.firestore {
         || (request.auth != null && resource.data.email == request.auth.token.email);
       allow create, update: if isVerifiedAdmin() && validAccessEntry();
       allow delete: if isVerifiedAdmin();
+    }
+
+    match /activeSessions/{uid} {
+      allow read: if isVerifiedAdmin();
+      allow create, update: if validActiveSession(uid);
+      allow delete: if isVerifiedAdmin() || (request.auth != null && request.auth.uid == uid);
     }
 
     match /questionOverrides/{questionId} {

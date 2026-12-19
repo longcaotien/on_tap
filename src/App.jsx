@@ -154,15 +154,25 @@ function App() {
   const [accessPolicyError, setAccessPolicyError] = useState('');
   const [accessEntries, setAccessEntries] = useState([]);
   const [accessCheckReady, setAccessCheckReady] = useState(false);
+  const [activeUsers, setActiveUsers] = useState([]);
+  const [activeUsersError, setActiveUsersError] = useState('');
   const [cloudContentError, setCloudContentError] = useState('');
   const [updateVersion, setUpdateVersion] = useState('');
   const latestContent = useRef({ subjects, lessons });
   const remoteSignature = useRef(null);
   const remoteListening = useRef(false);
   const writeSequence = useRef(0);
+  const currentPageRef = useRef(page);
+  const presenceHeartbeatRef = useRef(null);
+  currentPageRef.current = page;
   const { auth, db, firestoreApi, storage, storageApi, realtimeDb, realtimeApi, user, setUser, ready: authReady } = useFirebaseAuth();
   const admin = user?.email?.toLowerCase() === ADMIN_EMAIL || user?.email === 'preview@ontap.local';
   const firestoreAdmin = user?.email?.toLowerCase() === ADMIN_EMAIL && user?.emailVerified === true;
+  const signedInEmail = String(user?.email || '').trim().toLowerCase();
+  const ownAccessEntry = accessEntries.find((entry) => String(entry.email || '').toLowerCase() === signedInEmail);
+  const isEmailBlocked = ownAccessEntry?.decision === 'block';
+  const isEmailAllowed = ownAccessEntry?.decision === 'allow';
+  const accessDenied = !admin && (isEmailBlocked || (accessPolicy.mode === 'allowlist' && (!signedInEmail || !isEmailAllowed)));
 
   useEffect(() => { latestContent.current = { subjects, lessons }; }, [subjects, lessons]);
   useEffect(() => {
@@ -326,7 +336,7 @@ function App() {
       setAccessCheckReady(true);
       return;
     }
-    const { collection, doc, getDoc, getDocs, onSnapshot, query, where } = firestoreApi;
+    const { collection, doc, getDoc, onSnapshot, query, where } = firestoreApi;
     const entriesRef = collection(db, 'accessEntries');
     if (firestoreAdmin) {
       let active = true;
@@ -369,20 +379,58 @@ function App() {
       setAccessCheckReady(true);
       return;
     }
-    let active = true;
     setAccessCheckReady(false);
-    getDocs(query(entriesRef, where('email', '==', email))).then((snapshot) => {
-      if (!active) return;
+    return onSnapshot(query(entriesRef, where('email', '==', email)), (snapshot) => {
       setAccessEntries(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
       setAccessCheckReady(true);
-    }).catch((error) => {
+    }, (error) => {
       console.warn('Could not check signed-in email access', error);
-      if (!active) return;
       setAccessEntries([]);
       setAccessCheckReady(true);
     });
-    return () => { active = false; };
   }, [db, firestoreApi, authReady, firestoreAdmin, user?.email]);
+
+  useEffect(() => {
+    if (!authReady || !db || !firestoreApi || !user?.uid || !user.email || user.email === 'preview@ontap.local' || accessDenied) {
+      presenceHeartbeatRef.current = null;
+      return;
+    }
+    const { deleteDoc, doc, serverTimestamp, setDoc } = firestoreApi;
+    const sessionRef = doc(db, 'activeSessions', user.uid);
+    const heartbeat = () => {
+      if (document.visibilityState === 'hidden') return;
+      setDoc(sessionRef, { email: user.email, page: currentPageRef.current, lastSeen: serverTimestamp() })
+        .catch((error) => console.warn('Could not update active-user presence', error));
+    };
+    presenceHeartbeatRef.current = heartbeat;
+    heartbeat();
+    const timer = window.setInterval(heartbeat, 60_000);
+    const onVisibilityChange = () => { if (document.visibilityState === 'visible') heartbeat(); };
+    const onPageHide = () => { deleteDoc(sessionRef).catch(() => {}); };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onPageHide);
+      presenceHeartbeatRef.current = null;
+      deleteDoc(sessionRef).catch(() => {});
+    };
+  }, [authReady, db, firestoreApi, user?.uid, user?.email, accessDenied]);
+  useEffect(() => { presenceHeartbeatRef.current?.(); }, [page]);
+
+  useEffect(() => {
+    if (!firestoreAdmin || !db || !firestoreApi) { setActiveUsers([]); setActiveUsersError(''); return; }
+    const { collection, onSnapshot } = firestoreApi;
+    return onSnapshot(collection(db, 'activeSessions'), (snapshot) => {
+      setActiveUsers(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
+      setActiveUsersError('');
+    }, (error) => {
+      console.error('Active-user listener failed', error);
+      setActiveUsers([]);
+      setActiveUsersError('Không tải được người dùng đang hoạt động. Cần triển khai Firestore Rules mới.');
+    });
+  }, [db, firestoreApi, firestoreAdmin]);
 
   useEffect(() => {
     if (!firestoreAdmin || (USE_REALTIME_REPORTS && (!realtimeDb || !realtimeApi))) { setQuestionReports([]); return; }
@@ -670,6 +718,13 @@ function App() {
     setAccessPolicy(normalized);
     setToast('Đã lưu chính sách truy cập.');
   }
+  async function blockActiveUser(email) {
+    const target = String(email || '').trim();
+    if (!target || target.toLowerCase() === ADMIN_EMAIL) throw new Error('Không thể chặn tài khoản quản trị viên.');
+    const allowedEmails = accessEntries.filter((entry) => entry.decision === 'allow').map((entry) => entry.email);
+    const blockedEmails = accessEntries.filter((entry) => entry.decision === 'block').map((entry) => entry.email);
+    await saveAccessPolicy({ mode: accessPolicy.mode, allowedEmails, blockedEmails: [...blockedEmails, target] });
+  }
   async function resolveQuestionReport(report, status = 'reviewed', reviewNote = '') {
     if (!firestoreAdmin) throw new Error('Bạn chưa có quyền xử lý báo cáo.');
     if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
@@ -717,11 +772,6 @@ function App() {
   function resetProgress() { if (window.confirm('Đặt lại tiến độ trên thiết bị này?')) { setProgress({}); setToast('Đã đặt lại tiến độ'); } }
 
   const currentPageTitle = ({ home: 'Tổng quan', practice: 'Luyện tập', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
-  const signedInEmail = String(user?.email || '').trim().toLowerCase();
-  const ownAccessEntry = accessEntries.find((entry) => String(entry.email || '').toLowerCase() === signedInEmail);
-  const isEmailBlocked = ownAccessEntry?.decision === 'block';
-  const isEmailAllowed = ownAccessEntry?.decision === 'allow';
-  const accessDenied = !admin && (isEmailBlocked || (accessPolicy.mode === 'allowlist' && (!signedInEmail || !isEmailAllowed)));
   if (!accessPolicyReady || !accessCheckReady) return <AccessStatusPage message="Đang kiểm tra quyền truy cập…" />;
   if (accessDenied) return <><AccessDeniedPage email={signedInEmail} blocked={isEmailBlocked} onLogin={() => { setAuthError(''); setModal('login'); }} onLogout={logout} />{modal === 'login' && <LoginModal onClose={() => setModal('')} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} />}</>;
   return <div className="app-shell">
@@ -767,7 +817,7 @@ function App() {
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
-        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} accessPolicy={accessPolicy} accessEntries={accessEntries} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
+        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} activeUsers={activeUsers} activeUsersError={activeUsersError} onBlockActiveUser={blockActiveUser} accessPolicy={accessPolicy} accessEntries={accessEntries} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
       </div>
       <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 266 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
@@ -858,7 +908,7 @@ function StatsPage({ subjects, progress, completed, overall, onReset }) {
 }
 
 function AdminPage({
-  subjects, lessons, syncStatus, questionOverrides, questionReports, accessPolicy, accessEntries, accessPolicyReady, accessPolicyError, cloudError,
+  subjects, lessons, syncStatus, questionOverrides, questionReports, activeUsers, activeUsersError, onBlockActiveUser, accessPolicy, accessEntries, accessPolicyReady, accessPolicyError, cloudError,
   onSaveAccessPolicy, onSaveQuestion, onArchiveQuestion, onResolveReport,
   onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson,
   onToggleSubject, onToggleLesson, onAddSubject, onAddLesson,
@@ -883,6 +933,7 @@ function AdminPage({
       <button className={tab === 'lessons' ? 'active' : ''} onClick={() => setTab('lessons')}>Bài học <span>{lessons.length}</span></button>
       <button className={tab === 'questions' ? 'active' : ''} onClick={() => setTab('questions')}>Câu hỏi & đáp án</button>
       <button className={tab === 'reports' ? 'active' : ''} onClick={() => setTab('reports')}>Báo cáo lỗi <span>{pendingReports}</span></button>
+      <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>Đang hoạt động</button>
       <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>Quyền truy cập</button>
     </div>
     {tab === 'subjects' && <>
@@ -895,9 +946,51 @@ function AdminPage({
     </>}
     {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage overrides={questionOverrides} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} cloudError={cloudError} /></Suspense>}
     {tab === 'reports' && <QuestionReportsPanel reports={questionReports} onResolve={onResolveReport} />}
+    {tab === 'users' && <ActiveUsersPanel users={activeUsers} entries={accessEntries} loadError={activeUsersError} onBlock={onBlockActiveUser} />}
     {tab === 'access' && <AccessControlPanel policy={accessPolicy} entries={accessEntries} ready={accessPolicyReady} loadError={accessPolicyError} onSave={onSaveAccessPolicy} />}
     <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Dữ liệu chính đã đồng bộ lên Firestore. Câu hỏi và báo cáo cũng cần Firestore Rules được triển khai.' : 'Thay đổi cục bộ có thể không xuất hiện trên thiết bị khác cho tới khi Firebase/Firestore đã kết nối và báo “Đã đồng bộ”.'}</div>
   </>;
+}
+
+function sessionTimeMs(entry) {
+  const value = entry?.lastSeen;
+  if (typeof value?.toMillis === 'function') return value.toMillis();
+  if (typeof value?.toDate === 'function') return value.toDate().getTime();
+  if (typeof value === 'number') return value;
+  return 0;
+}
+function isSessionRecent(entry, now = Date.now()) {
+  const seen = sessionTimeMs(entry);
+  return seen > 0 && now - seen <= 130_000 && seen - now < 30_000;
+}
+function ActiveUsersPanel({ users = [], entries = [], loadError, onBlock }) {
+  const [now, setNow] = useState(Date.now());
+  const [blocking, setBlocking] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const activeUsers = users.filter((entry) => isSessionRecent(entry, now)).sort((a, b) => sessionTimeMs(b) - sessionTimeMs(a));
+  const decisions = new Map(entries.map((entry) => [String(entry.email || '').toLowerCase(), entry.decision]));
+  async function block(email) {
+    setBlocking(email); setError('');
+    try { await onBlock(email); }
+    catch (saveError) { setError(saveError.message || 'Không chặn được email.'); }
+    finally { setBlocking(''); }
+  }
+  const pageLabels = { home: 'Trang chủ', practice: 'Đang luyện tập', subjects: 'Đang xem môn học', schedule: 'Đang xem lịch học', stats: 'Đang xem tiến độ', admin: 'Đang ở trang quản trị' };
+  return <section className="active-users-panel">
+    <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">TRONG 2 PHÚT GẦN NHẤT</span><h3>{activeUsers.length} tài khoản đang hoạt động</h3></div><span className="active-live-indicator"><i /> CẬP NHẬT TRỰC TIẾP</span></div>
+    <p className="active-users-note">Chỉ hiển thị tài khoản đã đăng nhập và đang mở website. Email chỉ admin đọc được; nút chặn áp dụng ngay cho phiên đang mở khi thiết bị còn kết nối.</p>
+    {loadError && <div className="admin-cloud-error">{loadError}</div>}{error && <div className="auth-error">{error}</div>}
+    {activeUsers.length ? <div className="active-users-list">{activeUsers.map((entry) => {
+      const decision = decisions.get(String(entry.email || '').toLowerCase());
+      const isAdminEmail = String(entry.email || '').toLowerCase() === ADMIN_EMAIL;
+      const age = Math.max(0, Math.floor((now - sessionTimeMs(entry)) / 1000));
+      return <article className="active-user-row" key={entry.id}><div className="active-user-dot" /><div className="active-user-info"><b>{entry.email}</b><span>{pageLabels[entry.page] || 'Đang dùng website'} · {age < 10 ? 'vừa hoạt động' : `${age} giây trước`}</span></div>{isAdminEmail ? <span className="active-admin-badge">ADMIN</span> : decision === 'block' ? <span className="active-blocked-badge">ĐÃ CHẶN</span> : <button className="row-action danger active-block-button" disabled={blocking === entry.email} onClick={() => block(entry.email)}>{blocking === entry.email ? 'Đang chặn…' : 'Chặn ngay'}</button>}</article>;
+    })}</div> : <div className="empty-panel"><Activity size={25} /><h3>Chưa có tài khoản hoạt động</h3><p>Danh sách cập nhật khi người học đăng nhập và đang mở website.</p></div>}
+  </section>;
 }
 
 function AccessControlPanel({ policy, entries = [], ready, loadError, onSave }) {
@@ -972,7 +1065,7 @@ function AccessStatusPage({ message }) {
 }
 
 function AccessDeniedPage({ email, blocked, onLogin, onLogout }) {
-  return <div className="access-gate-page"><div className="access-gate-card"><div className="login-mark"><LockKeyhole size={23} /></div><span className="eyebrow">GIỚI HẠN TRUY CẬP</span><h1>{blocked ? 'Tài khoản này đang bị chặn.' : 'Trang chỉ dành cho email được duyệt.'}</h1><p>{email ? `Tài khoản hiện tại: ${email}.` : 'Hãy đăng nhập Google bằng email nằm trong danh sách được phép.'}</p>{email ? <button className="outline-button" onClick={onLogout}>Đăng xuất / đổi tài khoản</button> : <button className="primary-button" onClick={onLogin}>Đăng nhập Google <ArrowRight size={15} /></button>}<small>Đây là giới hạn giao diện trên website tĩnh; không phải cơ chế chặn bảo mật.</small></div></div>;
+  return <div className="access-gate-page"><div className="access-gate-card"><div className="login-mark"><LockKeyhole size={23} /></div><span className="eyebrow">GIỚI HẠN TRUY CẬP</span><h1>{blocked ? 'Tài khoản này đang bị chặn.' : 'Trang chỉ dành cho email được duyệt.'}</h1><p>{email ? `Tài khoản hiện tại: ${email}.` : 'Hãy đăng nhập Google bằng email nằm trong danh sách được phép.'}</p>{email ? <button className="outline-button" onClick={onLogout}>Đăng xuất / đổi tài khoản</button> : <button className="primary-button" onClick={onLogin}>Đăng nhập Google <ArrowRight size={15} /></button>}</div></div>;
 }
 
 function QuestionReportsPanel({ reports, onResolve }) {
