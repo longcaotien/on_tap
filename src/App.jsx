@@ -155,9 +155,6 @@ function App() {
   const [syncStatus, setSyncStatus] = useState('connecting');
   const [remoteReady, setRemoteReady] = useState(false);
   const [questionOverrides, setQuestionOverrides] = useState([]);
-  const [bankQuestions, setBankQuestions] = useState([]);
-  const [bankLoading, setBankLoading] = useState(false);
-  const [bankQuestionError, setBankQuestionError] = useState('');
   const [questionReports, setQuestionReports] = useState([]);
   const [accessPolicy, setAccessPolicy] = useState({ mode: 'all' });
   const [accessPolicyReady, setAccessPolicyReady] = useState(false);
@@ -324,47 +321,6 @@ function App() {
       setCloudContentError('Không đọc được câu hỏi cloud. Kiểm tra kết nối Firestore và Rules.');
     });
   }, [db, firestoreApi, page, firestoreAdmin, practiceSubject, practiceLessonQuestions.length]);
-
-  useEffect(() => {
-    const isPractice = page === 'practice' && practiceLessonQuestions.length === 0;
-    const isBankAdmin = page === 'admin' && firestoreAdmin;
-    if (!isPractice && !isBankAdmin) {
-      setBankQuestions([]);
-      setBankLoading(false);
-      setBankQuestionError('');
-      return;
-    }
-    if (isPractice && (!hasGoogleLogin(user) || accessDenied)) {
-      setBankQuestions([]);
-      setBankLoading(false);
-      setBankQuestionError('Cần đăng nhập Google đã xác minh để tải dữ liệu.');
-      return;
-    }
-    if (!db || !firestoreApi) {
-      setBankQuestions([]);
-      setBankLoading(false);
-      setBankQuestionError('Firestore chưa được cấu hình. Ngân hàng câu hỏi hiện chỉ được lưu trên Firestore, không còn nằm trong bản web.');
-      return;
-    }
-    const { collection, onSnapshot, query, where } = firestoreApi;
-    const bankRef = collection(db, 'bankQuestions');
-    const source = isBankAdmin ? bankRef : query(bankRef, where('subject', '==', practiceSubject));
-    setBankQuestions([]);
-    setBankLoading(true);
-    setBankQuestionError('');
-    return onSnapshot(source, (snapshot) => {
-      setBankQuestions(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
-      setBankLoading(false);
-      setBankQuestionError('');
-    }, (error) => {
-      console.error('Question bank listener failed', error);
-      setBankQuestions([]);
-      setBankLoading(false);
-      setBankQuestionError(error.code === 'permission-denied'
-        ? 'Firebase Rules đã từ chối quyền đọc. Hãy đăng nhập Google đã xác minh và triển khai phiên bản Firestore Rules mới.'
-        : 'Không kết nối được ngân hàng câu hỏi trên Firestore. Kiểm tra mạng và hạn mức miễn phí Firebase.');
-    });
-  }, [page, practiceSubject, practiceLessonQuestions.length, db, firestoreApi, firestoreAdmin, user, accessDenied]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -660,30 +616,6 @@ function App() {
       throw error;
     }
   }
-  async function importQuestionBank(questions) {
-    if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Chỉ admin đã xác minh mới được nhập ngân hàng lên Firestore.');
-    if (!Array.isArray(questions) || !questions.length || questions.length > 400) throw new Error('Tệp cần có từ 1 đến 400 câu hỏi để nhập an toàn trong một giao dịch.');
-    const allowedSubjects = new Set(['biology', 'physics', 'chemistry']);
-    const allowedTypes = new Set(['mcq', 'truefalse', 'short']);
-    const seen = new Set();
-    for (const question of questions) {
-      if (!question || typeof question.id !== 'string' || !question.id || question.id.includes('/') || !allowedSubjects.has(question.subject) || !allowedTypes.has(question.type) || typeof question.prompt !== 'string' || !question.prompt.trim()) {
-        throw new Error('Tệp chứa câu hỏi thiếu mã, môn học, dạng câu hoặc nội dung hợp lệ.');
-      }
-      if (seen.has(question.id)) throw new Error(`Mã câu hỏi bị trùng: ${question.id}`);
-      seen.add(question.id);
-    }
-    const { doc, writeBatch } = firestoreApi;
-    for (let start = 0; start < questions.length; start += 400) {
-      const batch = writeBatch(db);
-      questions.slice(start, start + 400).forEach((question) => {
-        batch.set(doc(db, 'bankQuestions', question.id), question);
-      });
-      await batch.commit();
-    }
-    setToast(`Đã nhập ${questions.length} câu hỏi vào Firestore. Không còn đóng gói bộ câu hỏi trong website.`);
-  }
-
   async function saveQuestion(question, imageFile) {
     if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Cần đăng nhập quản trị và kết nối Firestore để lưu câu hỏi.');
     const { doc, serverTimestamp, setDoc } = firestoreApi;
@@ -814,16 +746,13 @@ function App() {
     for (const [emailKey, entry] of current) {
       const desiredEntry = desired.get(emailKey);
       if (!desiredEntry) operations.push({ type: 'delete', ref: entry.ref });
-      else if (entry.id !== emailKey) {
-        operations.push({ type: 'set', ref: doc(db, 'accessEntries', emailKey), data: { ...desiredEntry, updatedAt: serverTimestamp() } });
-        operations.push({ type: 'delete', ref: entry.ref });
-      } else if (entry.data().decision !== desiredEntry.decision || entry.data().email !== desiredEntry.email) {
+      else if (entry.data().decision !== desiredEntry.decision || entry.data().email !== desiredEntry.email) {
         operations.push({ type: 'set', ref: entry.ref, data: { ...desiredEntry, updatedAt: serverTimestamp() } });
       }
       desired.delete(emailKey);
     }
     for (const desiredEntry of desired.values()) {
-      operations.push({ type: 'set', ref: doc(db, 'accessEntries', desiredEntry.email.toLowerCase()), data: { ...desiredEntry, updatedAt: serverTimestamp() } });
+      operations.push({ type: 'set', ref: doc(db, 'accessEntries', encodeURIComponent(desiredEntry.email.toLowerCase())), data: { ...desiredEntry, updatedAt: serverTimestamp() } });
     }
     for (let start = 0; start < operations.length; start += 450) {
       const batch = writeBatch(db);
@@ -935,8 +864,7 @@ function App() {
         <AnimatePresence mode="wait" initial={false}>
         <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate" exit="exit">
         {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && !hasGoogleLogin(user) && <div className="practice-locked"><span><LockKeyhole size={24}/></span><h2>Cần đăng nhập Google</h2><p>Đăng nhập bằng tài khoản Google/Gmail đã xác minh để tải ngân hàng câu hỏi.</p><button className="check-answer-button" onClick={() => { setAuthError(''); setModal('login'); }}>Đăng nhập Google <ArrowRight size={15}/></button></div>}
-        {page === 'practice' && hasGoogleLogin(user) && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} bankQuestions={bankQuestions} bankLoading={bankLoading} bankError={bankQuestionError} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
@@ -1083,7 +1011,7 @@ function AdminPage({
       <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">BÀI ĐANG HIỂN THỊ</span><h3>Lịch bài học & kiểm tra</h3></div><button className="primary-button" onClick={onAddLesson}><Plus size={16} /> Tạo bài mới</button></div>
       <div className="admin-list">{lessons.map((lesson) => <div className="admin-row" key={lesson.id}><span className={`admin-row-icon ${subjects.find((item) => item.id === lesson.subjectId)?.color || 'blue'}`}><CalendarDays size={18} /></span><div className="admin-row-main"><strong>{lesson.title}</strong><small>{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Chưa chọn môn'} · {lesson.kind} · {(lesson.questions || []).length} câu</small></div><span className={`status-label ${lesson.open ? 'active' : ''}`}>{lesson.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span><button className={`switch ${lesson.open ? 'on' : ''}`} onClick={() => onToggleLesson(lesson)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditLesson(lesson)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveLesson(lesson)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
     </>}
-    {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage bankQuestions={bankQuestions} bankLoading={bankLoading} overrides={questionOverrides} onImportBank={importQuestionBank} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} cloudError={bankQuestionError || cloudError} /></Suspense>}
+    {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage overrides={questionOverrides} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} cloudError={cloudError} /></Suspense>}
     {tab === 'reports' && <QuestionReportsPanel reports={questionReports} onResolve={onResolveReport} />}
     {tab === 'users' && <ActiveUsersPanel users={activeUsers} entries={accessEntries} loadError={activeUsersError} onBlock={onBlockActiveUser} />}
     {tab === 'access' && <AccessControlPanel policy={accessPolicy} entries={accessEntries} ready={accessPolicyReady} loadError={accessPolicyError} onSave={onSaveAccessPolicy} />}

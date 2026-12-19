@@ -1,45 +1,10 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isVerifiedGoogleUser() {
+    function isVerifiedAdmin() {
       return request.auth != null
         && request.auth.token.email_verified == true
-        && request.auth.token.firebase.sign_in_provider == 'google.com'
-        && request.auth.token.email is string;
-    }
-
-    function isVerifiedAdmin() {
-      return isVerifiedGoogleUser()
         && request.auth.token.email == 'longbao123789@gmail.com';
-    }
-
-    function currentAccessEntryExists() {
-      return request.auth != null
-        && request.auth.token.email is string
-        && exists(/databases/$(database)/documents/accessEntries/$(request.auth.token.email.lower()));
-    }
-
-    function hasQuestionAccess() {
-      return isVerifiedAdmin() || (isVerifiedGoogleUser()
-        && (!currentAccessEntryExists()
-          || get(/databases/$(database)/documents/accessEntries/$(request.auth.token.email.lower())).data.decision != 'block')
-        && (!exists(/databases/$(database)/documents/siteConfig/accessMode)
-          || get(/databases/$(database)/documents/siteConfig/accessMode).data.mode != 'allowlist'
-          || (currentAccessEntryExists()
-            && get(/databases/$(database)/documents/accessEntries/$(request.auth.token.email.lower())).data.decision == 'allow')));
-    }
-
-    function validBankQuestion(questionId) {
-      return request.resource.data.keys().hasOnly([
-          'id', 'subject', 'type', 'topic', 'topicKey', 'number', 'prompt', 'options', 'answer',
-          'sampleAnswer', 'explanation', 'explanationFigure', 'figure', 'rawHtml', 'statements',
-          'items', 'maxChoices'
-        ])
-        && request.resource.data.id == questionId
-        && request.resource.data.subject in ['biology', 'physics', 'chemistry']
-        && request.resource.data.type in ['mcq', 'truefalse', 'short']
-        && request.resource.data.prompt is string
-        && request.resource.data.prompt.size() <= 20000;
     }
 
     function validContentDocument() {
@@ -102,8 +67,8 @@ service cloud.firestore {
     }
 
     match /siteConfig/content {
-      // Lessons may contain prompts and answer keys; only verified Google users may load this document.
-      allow read: if hasQuestionAccess();
+      // Public learning content. It is not private and must not contain secrets.
+      allow read: if true;
       allow create, update: if isVerifiedAdmin() && validContentDocument();
       allow delete: if false;
     }
@@ -136,16 +101,9 @@ service cloud.firestore {
       allow delete: if isVerifiedAdmin() || (request.auth != null && request.auth.uid == uid);
     }
 
-    match /bankQuestions/{questionId} {
-      // The bank is stored outside the static bundle and requires an allowed, verified Google account.
-      allow read: if hasQuestionAccess();
-      allow create, update: if isVerifiedAdmin() && validBankQuestion(questionId);
-      allow delete: if isVerifiedAdmin();
-    }
-
     match /questionOverrides/{questionId} {
-      // Question edits may contain answers; require an allowed, verified Google account to read them.
-      allow read: if hasQuestionAccess();
+      // Overrides are published learning content so every learner can apply them.
+      allow read: if true;
       allow create, update: if isVerifiedAdmin()
         && request.resource.data.keys().hasOnly([
           'id', 'subject', 'type', 'topic', 'number', 'prompt', 'options', 'answer',

@@ -5,6 +5,7 @@ import 'katex/contrib/mhchem';
 import 'katex/dist/katex.min.css';
 import { Figure as ChemFigure } from './integrated/ChemFigures.tsx';
 import { PhysicsFigure } from './integrated/PhysicsFigures.tsx';
+import bank from './data/questionBank.json';
 
 const subjectMeta = {
   biology: { name: 'Sinh học', color: 'sage', url: 'https://longcaotien.github.io/on_tap_sinh_hoc/' },
@@ -40,17 +41,17 @@ function QuestionFigure({ figure }) {
   return <PhysicsFigure visual={figure.id} />;
 }
 
-export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'chemistry'], questionOverrides = [], bankQuestions = [], bankLoading = false, bankError = '', lessonQuestions = [], onReportQuestion, reportReady = true, reportViaEmail = false, reporterEmail = '', updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
+export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'chemistry'], questionOverrides = [], lessonQuestions = [], onReportQuestion, reportReady = true, reportViaEmail = false, reporterEmail = '', updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
   const availableSubjects = useMemo(() => [...new Set(allowedSubjects.filter((id) => Object.hasOwn(subjectMeta, id)))], [allowedSubjects]);
   const allQuestions = useMemo(() => {
     if (lessonQuestions.length) return lessonQuestions;
-    const merged = new Map(bankQuestions.map((question) => [question.id, question]));
+    const merged = new Map(bank.questions.map((question) => [question.id, question]));
     for (const override of questionOverrides) {
       if (override.deleted) merged.delete(override.id);
       else merged.set(override.id, { ...merged.get(override.id), ...override });
     }
     return [...merged.values()];
-  }, [bankQuestions, questionOverrides, lessonQuestions]);
+  }, [questionOverrides, lessonQuestions]);
   const [subject, setSubject] = useState(() => availableSubjects.includes(initialSubject) ? initialSubject : availableSubjects[0] || '');
   const [kind, setKind] = useState(initialType);
   const [topic, setTopic] = useState('all');
@@ -125,7 +126,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     <div className="practice-controls"><label className="practice-select"><span>MÔN HỌC</span><select value={subject} onChange={e=>switchSubject(e.target.value)}><option value="biology" disabled={!availableSubjects.includes('biology')}>Sinh học 11 · {availableSubjects.includes('biology') ? '136 câu' : 'Đang khóa'}</option><option value="physics" disabled={!availableSubjects.includes('physics')}>Vật lý 11 · {availableSubjects.includes('physics') ? '40 câu' : 'Đang khóa'}</option><option value="chemistry" disabled={!availableSubjects.includes('chemistry')}>Hóa học 11 · {availableSubjects.includes('chemistry') ? '90 câu' : 'Đang khóa'}</option></select><ChevronDown size={15}/></label><label className="practice-select topic-select"><span>CHUYÊN ĐỀ</span><select value={topic} onChange={e=>{setTopic(e.target.value);setIndex(0);setCustomOrder(null)}}><option value="all">Tất cả chuyên đề</option>{topicNames.map(t=><option key={t} value={t}>{t}</option>)}</select><ChevronDown size={15}/></label><button className="shuffle-button" onClick={randomize}><Shuffle size={15}/> Xáo trộn</button></div>
     <div className="practice-types">{['all','mcq','truefalse','short'].map(t=><button key={t} className={kind===t?'active':''} onClick={()=>{setKind(t);setIndex(0);setCustomOrder(null)}}>{typeNames[t]}<span>{t==='all'?subjectQuestions.length:countByType[t]}</span></button>)}</div>
     <div className="practice-progress"><div><span>{meta.name} · {kind==='all'?'Hỗn hợp':typeNames[kind]}</span><b>{filtered.length ? `Câu ${index+1} / ${filtered.length}` : '0 câu'}</b></div><div className="progress-track"><i style={{width:`${filtered.length?((index+1)/filtered.length)*100:0}%`}}/></div></div>
-    {bankLoading && !lessonQuestions.length ? <div className="practice-empty"><Sparkles size={27}/><h3>Đang tải ngân hàng câu hỏi</h3><p>Nội dung được lấy từ Firestore sau khi xác minh tài khoản Google.</p></div> : bankError && !lessonQuestions.length ? <div className="practice-empty"><LockKeyhole size={27}/><h3>Chưa tải được kho câu hỏi</h3><p>{bankError}</p></div> : !item ? <div className="practice-empty"><ListChecks size={27}/><h3>Không tìm thấy câu hỏi</h3><p>Đổi môn học, loại câu hỏi hoặc chuyên đề để tiếp tục.</p></div> : <div className="practice-workspace">
+    {!item ? <div className="practice-empty"><ListChecks size={27}/><h3>Không tìm thấy câu hỏi</h3><p>Đổi môn học, loại câu hỏi hoặc chuyên đề để tiếp tục.</p></div> : <div className="practice-workspace">
       <aside className="question-rail"><div className="rail-head"><span>DANH SÁCH CÂU</span><small>{answered}/{filtered.length} đã làm</small></div><div className="question-index-grid">{ordered.map((q,i)=><button key={q.id} className={`${i===index?'current':''} ${answers[q.id]?.checked||answers[q.id]?.selfRated?(answers[q.id].correct?'correct':'incorrect'):''}`} onClick={()=>goToQuestion(i)}>{i+1}</button>)}</div><div className="rail-key"><span><i className="key-current"/>Đang làm</span><span><i className="key-right"/>Đúng</span><span><i className="key-wrong"/>Sai</span></div><div className="rail-count"><Sparkles size={15}/><span><b>{subjectQuestions.length}</b> câu trong {meta.name}</span></div></aside>
       <article className="question-panel" key={item.id}>
         <div className="question-panel-top"><div><span className={`question-kind-chip ${meta.color}`}>{typeNames[item.type]}</span><span className="question-topic-chip">{item.topic}</span></div><div className="question-panel-actions"><button className={`report-question-button ${reportedIds[item.id]?'reported':''}`} disabled={Boolean(reportedIds[item.id])} onClick={()=>{setReportError('');setReportReason('Sai đáp án');setReportOpen(true)}} title="Báo cáo câu hỏi sai hoặc có lỗi"><Flag size={14}/>{reportedIds[item.id]?'Đã gửi':'Báo lỗi'}</button><span className="question-number">{String(index+1).padStart(2,'0')}</span></div></div>

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Archive, BookOpen, Check, CheckCircle2, ChevronDown, CircleHelp, FileQuestion, ImagePlus, Info, Pencil, Plus, Search, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
+import bank from './data/questionBank.json';
 
 const subjectNames = { biology: 'Sinh học', physics: 'Vật lý', chemistry: 'Hóa học' };
 const typeNames = { mcq: 'Trắc nghiệm', truefalse: 'Đúng / Sai', short: 'Trả lời ngắn' };
@@ -25,9 +26,7 @@ function answerSummary(question) {
   return question.sampleAnswer || (question.items?.length ? `${question.answer ?? 0} ý đúng` : 'Chưa thiết lập đáp án');
 }
 
-export default function QuestionAdminPage({ bankQuestions = [], bankLoading = false, overrides = [], onImportBank, onSaveQuestion, onArchiveQuestion, cloudError = '' }) {
-  const importInputRef = useRef(null);
-  const [importing, setImporting] = useState(false);
+export default function QuestionAdminPage({ overrides = [], onSaveQuestion, onArchiveQuestion, cloudError = '' }) {
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [search, setSearch] = useState('');
@@ -36,34 +35,19 @@ export default function QuestionAdminPage({ bankQuestions = [], bankLoading = fa
   const [error, setError] = useState('');
   const overrideMap = useMemo(() => new Map(overrides.map((question) => [question.id, question])), [overrides]);
   const questions = useMemo(() => {
-    const merged = new Map(bankQuestions.map((question) => [question.id, question]));
+    const merged = new Map(bank.questions.map((question) => [question.id, question]));
     for (const override of overrides) {
       if (override.deleted) merged.delete(override.id);
       else merged.set(override.id, { ...merged.get(override.id), ...override });
     }
     return [...merged.values()];
-  }, [bankQuestions, overrides]);
+  }, [overrides]);
   const filtered = questions.filter((question) => {
     const matchesSubject = subjectFilter === 'all' || question.subject === subjectFilter;
     const matchesType = typeFilter === 'all' || question.type === typeFilter;
     const matchesText = `${question.topic || ''} ${question.prompt || ''} ${question.id}`.toLowerCase().includes(search.toLowerCase());
     return matchesSubject && matchesType && matchesText;
   });
-
-  async function importBank(event) {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    setImporting(true); setError('');
-    try {
-      const parsed = JSON.parse(await file.text());
-      if (!Array.isArray(parsed.questions) || !parsed.questions.length) throw new Error('Tệp cần có mảng questions không rỗng.');
-      await onImportBank(parsed.questions);
-      setError('');
-    } catch (importError) {
-      setError(importError.message || 'Không thể nhập ngân hàng câu hỏi.');
-    } finally { setImporting(false); }
-  }
 
   async function save(form) {
     const prompt = form.prompt.trim();
@@ -110,8 +94,8 @@ export default function QuestionAdminPage({ bankQuestions = [], bankLoading = fa
   }
 
   return <section className="question-admin-v2">
-    <header className="qa-hero"><div className="qa-hero-copy"><span className="qa-kicker"><BookOpen size={13}/> NGÂN HÀNG HỌC TẬP</span><h2>Câu hỏi & đáp án</h2><p>Ngân hàng lưu trong Firestore, không đóng gói vào website. Nếu kho chưa có dữ liệu, hãy nhập tệp JSON cũ một lần.</p></div><div className="qa-hero-actions"><button className="qa-primary" type="button" onClick={() => importInputRef.current?.click()} disabled={importing || !onImportBank}><Upload size={16}/>{importing ? 'Đang nhập…' : 'Nhập ngân hàng JSON'}</button><input ref={importInputRef} type="file" accept="application/json,.json" hidden onChange={importBank}/><button className="qa-primary" onClick={() => { setError(''); setEditing(emptyQuestion()); }}><Plus size={17}/> Tạo câu hỏi</button></div></header>
-    <div className="qa-stat-grid"><div className="qa-stat"><span>TỔNG CÂU HỎI</span><b>{questions.length}</b><small>trong kho hiện tại</small></div><div className="qa-stat"><span>ĐÃ TÙY CHỈNH</span><b>{[...overrideMap.values()].filter((item) => !item.deleted).length}</b><small>thay đổi trên Firestore</small></div><div className="qa-stat"><span>ĐANG HIỂN THỊ</span><b>{filtered.length}</b><small>theo bộ lọc hiện tại</small></div><div className="qa-sync-card"><ShieldCheck size={18}/><div><b>{cloudError ? 'Cần kiểm tra kết nối' : bankLoading ? 'Đang tải ngân hàng' : 'Kho Firestore bảo vệ'}</b><small>{cloudError || 'Chỉ tải sau khi tài khoản Google được Firebase xác minh; dữ liệu không nằm trong bundle web.'}</small></div></div></div>
+    <header className="qa-hero"><div className="qa-hero-copy"><span className="qa-kicker"><BookOpen size={13}/> NGÂN HÀNG HỌC TẬP</span><h2>Câu hỏi & đáp án</h2><p>Chỉnh sửa nội dung một cách rõ ràng. Thay đổi sẽ đồng bộ tới người học khi Firebase đã kết nối.</p></div><button className="qa-primary" onClick={() => { setError(''); setEditing(emptyQuestion()); }}><Plus size={17}/> Tạo câu hỏi</button></header>
+    <div className="qa-stat-grid"><div className="qa-stat"><span>TỔNG CÂU HỎI</span><b>{questions.length}</b><small>trong kho hiện tại</small></div><div className="qa-stat"><span>ĐÃ TÙY CHỈNH</span><b>{[...overrideMap.values()].filter((item) => !item.deleted).length}</b><small>thay đổi trên Firestore</small></div><div className="qa-stat"><span>ĐANG HIỂN THỊ</span><b>{filtered.length}</b><small>theo bộ lọc hiện tại</small></div><div className="qa-sync-card"><ShieldCheck size={18}/><div><b>{cloudError ? 'Cần kiểm tra kết nối' : 'Nội dung công khai'}</b><small>{cloudError || 'Câu hỏi đã lưu sẽ được dùng chung trên các thiết bị.'}</small></div></div></div>
     {(error || cloudError) && <div className={`qa-alert ${error ? 'danger' : 'warning'}`}><CircleHelp size={17}/><div><b>{error ? 'Chưa hoàn tất thao tác' : 'Chưa đọc được dữ liệu đồng bộ'}</b><p>{error || cloudError}</p></div></div>}
     <div className="qa-toolbar"><label className="qa-search"><Search size={17}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm câu hỏi, chuyên đề hoặc mã…"/><kbd>⌕</kbd></label><label className="qa-filter"><span>MÔN</span><select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="all">Tất cả môn</option>{Object.entries(subjectNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown size={14}/></label><label className="qa-filter"><span>DẠNG CÂU</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="all">Tất cả dạng</option>{Object.entries(typeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown size={14}/></label></div>
     <div className="qa-list-heading"><div><span className="qa-kicker">DANH SÁCH CÂU HỎI</span><h3>{filtered.length} kết quả</h3></div><span>Sắp xếp theo thứ tự trong bộ câu hỏi</span></div>
@@ -122,7 +106,7 @@ export default function QuestionAdminPage({ bankQuestions = [], bankLoading = fa
         <div className="qa-question-content"><div className="qa-meta"><span>{subjectNames[question.subject] || question.subject}</span><i>·</i><span>{typeNames[question.type] || question.type}</span><i>·</i><span>{question.topic || 'Chưa phân loại'}</span>{edited && <b className="qa-edited-tag"><Check size={11}/> ĐÃ SỬA</b>}</div><h4><span>Câu {question.number || '—'}.</span> {plain(question.prompt).slice(0, 240)}{plain(question.prompt).length > 240 ? '…' : ''}</h4><div className="qa-answer"><CheckCircle2 size={14}/><span><b>Đáp án:</b> {plain(answerSummary(question)).slice(0, 180)}</span></div></div>
         <div className="qa-card-actions"><button className="qa-edit-button" onClick={() => { setError(''); setEditing(toForm(question)); }}><Pencil size={13}/><span>Sửa đáp án</span></button><button className="qa-icon-button" onClick={() => archive(question)} title="Ẩn khỏi kho" aria-label="Ẩn khỏi kho"><Archive size={16}/></button></div>
       </article>;
-    })}</div> : <div className="qa-empty"><Search size={24}/><h3>{bankLoading ? 'Đang tải ngân hàng câu hỏi' : questions.length ? 'Không có kết quả phù hợp' : 'Kho câu hỏi chưa có dữ liệu'}</h3><p>{questions.length ? 'Thử đổi từ khóa hoặc bộ lọc môn học.' : 'Dùng “Nhập ngân hàng JSON” để chuyển bộ câu hỏi cũ lên Firestore.'}</p></div>}
+    })}</div> : <div className="qa-empty"><Search size={24}/><h3>Không có kết quả phù hợp</h3><p>Thử đổi từ khóa hoặc bộ lọc môn học.</p></div>}
     {editing && <QuestionEditor question={editing} saving={saving} error={error} onClose={() => !saving && setEditing(null)} onSave={save}/>}
   </section>;
 }

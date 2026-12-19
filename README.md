@@ -1,6 +1,6 @@
 # Góc Ôn Tập
 
-Không gian ôn tập tiếng Việt tích hợp dữ liệu và bài làm của Sinh học 11, Vật lý 11 và Hóa học 11 vào cùng một giao diện. Frontend vẫn là website tĩnh trên GitHub Pages; ngân hàng câu hỏi không được đóng gói vào ứng dụng mà chỉ tải từ Firestore sau khi Firebase xác minh tài khoản Google. Giao diện lấy cảm hứng từ nét vẽ tay, giấy màu và bảng màu truyện tranh.
+Không gian ôn tập tiếng Việt tích hợp dữ liệu và bài làm của Sinh học 11, Vật lý 11 và Hóa học 11 vào cùng một giao diện. Câu hỏi, đáp án, giải thích và hình minh họa được đóng gói trực tiếp trong ứng dụng; không cần rời sang ba trang cũ để làm bài. Giao diện lấy cảm hứng từ nét vẽ tay, giấy màu và bảng màu truyện tranh.
 
 ## Chạy trên máy
 
@@ -19,11 +19,11 @@ Mở URL Vite hiển thị trong terminal. Tạo bản dựng kiểm tra bằng 
 
 Trang **Luyện tập** chứa 266 câu: 203 trắc nghiệm, 41 câu đúng/sai và 22 câu trả lời ngắn. Có bộ lọc môn/chuyên đề/loại câu, chấm đáp án và lời giải ngay trong ứng dụng. Người học có thể báo lỗi từng câu ngay trên website; khi cấu hình Realtime Database, báo cáo được lưu tại đó để quản trị viên xem xét (Firestore là phương án dự phòng). Liên kết tới các trang nguồn chỉ để tham khảo hoặc đối chiếu; hoạt động làm bài mặc định diễn ra ngay tại đây.
 
-Ảnh Sinh học ở `public/images/biology/`; hình SVG cho Hóa học và Vật lý nằm trong `src/integrated/`. Ngân hàng câu hỏi được lưu trong Firestore collection `bankQuestions`, tách khỏi bundle frontend. Tệp nhập cục bộ tùy chọn `questionBank.import.json` bị Git bỏ qua; kiểm tra cấu trúc tệp đó bằng `npm run test:data`.
+Dữ liệu đóng gói ở `src/data/questionBank.json`, ảnh Sinh học ở `public/images/biology/`; hình SVG cho Hóa học và Vật lý nằm trong `src/integrated/`. Kiểm tra số lượng và cấu trúc dữ liệu bằng `npm run test:data`.
 
 ## Trang quản trị riêng
 
-Trang học không hiển thị liên kết hoặc mục menu quản trị. Quản trị viên mở trực tiếp đường dẫn `/admin.html` trên tên miền đã triển khai (ví dụ `https://<username>.github.io/<repository>/admin.html`) rồi đăng nhập bằng tài khoản Google có email trùng `VITE_ADMIN_EMAIL`. Trang quản trị được xuất thành tệp HTML riêng và đặt `noindex`. Tại `/admin.html`, quản trị viên có thể nhập ngân hàng câu hỏi JSON một lần vào Firestore, sửa/thêm/ẩn câu hỏi và đáp án, xử lý báo cáo lỗi, đồng thời tạo bài học kèm ảnh, câu hỏi và đáp án tham khảo. Các thay đổi quản trị được đồng bộ qua Firestore; ảnh dùng Firebase Storage.
+Trang học không hiển thị liên kết hoặc mục menu quản trị. Quản trị viên mở trực tiếp đường dẫn `/admin.html` trên tên miền đã triển khai (ví dụ `https://<username>.github.io/<repository>/admin.html`) rồi đăng nhập bằng tài khoản Google có email trùng `VITE_ADMIN_EMAIL`. Trang quản trị được xuất thành tệp HTML riêng và đặt `noindex`. Tại `/admin.html`, quản trị viên có thể sửa/thêm/ẩn câu hỏi và đáp án, xử lý báo cáo lỗi, đồng thời tạo bài học kèm ảnh, câu hỏi và đáp án tham khảo. Các thay đổi quản trị được đồng bộ qua Firestore; ảnh dùng Firebase Storage.
 
 ## Bật đăng nhập Google qua Firebase Authentication
 
@@ -47,16 +47,6 @@ VITE_ADMIN_EMAIL=admin@example.com
 
 Khởi động lại Vite sau khi thay đổi biến môi trường. Không đưa file `.env.local` lên Git. Nút **Dùng bản xem trước quản trị** chỉ xuất hiện trong môi trường phát triển và không phải đăng nhập thật.
 
-### Chuyển ngân hàng câu hỏi lên Firestore (làm một lần)
-
-1. Đặt `VITE_ADMIN_EMAIL` và email quản trị trong `firestore.rules`/`storage.rules` trùng nhau; deploy Rules theo hướng dẫn bên dưới.
-2. Deploy phiên bản web mới. Mở `/admin.html`, đăng nhập bằng Google admin đã xác minh. Nếu đang dùng chế độ allowlist hoặc có email bị chặn từ trước, vào tab **Quyền truy cập** và nhấn lưu chính sách một lần để chuyển ID các bản ghi email cũ sang định dạng Rules có thể kiểm tra.
-3. Nếu cần lấy lại ngân hàng từ phiên bản cũ, chạy tại thư mục repo: `git show 86a8a4b:src/data/questionBank.json > questionBank.import.json`. Tệp này chỉ nằm trên máy của bạn và đã được thêm vào `.gitignore`; **không commit hoặc tải tệp lên nơi công khai**.
-4. Vào **Câu hỏi & đáp án** → **Nhập ngân hàng JSON**, chọn `questionBank.import.json` và chờ hoàn tất. Xác nhận các câu hỏi đã xuất hiện ở trang quản trị và có thể mở phần Luyện tập.
-5. Sau khi xác minh xong, xóa tệp nhập cục bộ. Nếu còn bản cũ của GitHub Pages đang hoạt động, hãy deploy lại để thay bundle cũ.
-
-`src/data/questionBank.json` đã được gỡ khỏi bản hiện tại và không còn được import vào JavaScript. Vì repository công khai, xóa file ở commit mới **không xóa được bản sao trong lịch sử Git đã công khai trước đó**; người từng truy cập lịch sử vẫn có thể lấy dữ liệu cũ.
-
 Khi triển khai bằng GitHub Actions, thêm các biến Firebase và EmailJS cần dùng trong **Settings → Secrets and variables → Actions → Variables** của repository. EmailJS cần `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID` và `VITE_EMAILJS_PUBLIC_KEY`; các giá trị này là thông tin client/public, không bao giờ đưa SMTP password hay private key vào frontend. Thêm `https://longcaotien.github.io` vào Allowed Origins của EmailJS. Realtime Database URL là tùy chọn; nếu bật, báo cáo cũng được lưu làm bản lưu trong app admin. Storage bucket có thể để trống nếu không tải ảnh. Workflow Pages dùng các biến này khi build. Sau lần deploy đầu tiên, bật GitHub Pages dùng GitHub Actions trong phần **Settings → Pages**.
 
 ## Báo cáo câu hỏi gửi thẳng tới email admin
@@ -76,7 +66,7 @@ Trong trang quản trị, tab **Đang hoạt động** hiển thị tài khoản
 
 ## Đồng bộ nội dung và Rules Firebase
 
-Firestore đồng bộ môn học, bài học, ngân hàng câu hỏi và câu hỏi override. Tạo Firestore Database trong cùng project Firebase nếu chưa có. Nếu muốn lưu bản sao báo cáo trong admin, tạo Realtime Database ở chế độ khóa, thêm URL vào `VITE_FIREBASE_DATABASE_URL`, và kiểm tra email trong `database.rules.json`, `firestore.rules`, `storage.rules` khớp với `VITE_ADMIN_EMAIL`.
+Firestore tiếp tục đồng bộ môn học, bài học và câu hỏi override. Tạo Firestore Database trong cùng project Firebase nếu chưa có. Nếu muốn lưu bản sao báo cáo trong admin, tạo Realtime Database ở chế độ khóa, thêm URL vào `VITE_FIREBASE_DATABASE_URL`, và kiểm tra email trong `database.rules.json`, `firestore.rules`, `storage.rules` khớp với `VITE_ADMIN_EMAIL`.
 
 Triển khai Rules trong đúng project:
 
@@ -95,9 +85,8 @@ Workflow Pages ghi commit SHA vào `build-info.json`. Trang đang mở kiểm tr
 ## Dữ liệu và giới hạn bảo mật
 
 - `localStorage` là bộ nhớ cục bộ/dự phòng và đồng bộ tức thì giữa các tab trên cùng trình duyệt. Firestore đồng bộ môn học, bài học và question overrides; khi `VITE_FIREBASE_DATABASE_URL` được cấu hình, báo cáo được lưu/đồng bộ qua Realtime Database. Tiến độ cá nhân vẫn chỉ lưu cục bộ.
-- Firebase Authentication dùng cho đăng nhập Google; Firestore Rules yêu cầu tài khoản Google đã xác minh để đọc `bankQuestions`, `questionOverrides` và nội dung bài học. Báo cáo dùng Realtime Database nếu được cấu hình, nếu không thì Firestore là phương án dự phòng; ảnh cần Firebase Storage và Rules tương ứng.
+- Firebase Authentication dùng cho đăng nhập Google. Báo cáo dùng Realtime Database nếu được cấu hình, nếu không thì Firestore là phương án dự phòng; ảnh cần Firebase Storage và Rules tương ứng.
 - Cổng quản trị trên giao diện được so sánh với `VITE_ADMIN_EMAIL` và có thể bị bỏ qua phía client. **Firebase Database Rules mới là ranh giới quyền đọc/ghi báo cáo**; thay email mẫu trong `database.rules.json` (và trong Firestore/Storage Rules cho các tính năng tương ứng), rồi triển khai lên đúng Firebase project.
 - Đáp án, lời giải và tiến độ luyện câu được chạy ngay trong giao diện tích hợp. Tiến độ hiện vẫn lưu trong phiên trình duyệt/localStorage, chưa đồng bộ giữa thiết bị; số liệu từng trang gốc không tự hợp nhất vào tiến độ mới.
-- Nội dung câu hỏi/đáp án trong Firestore không còn nằm trong bundle hoặc được tải từ đường dẫn public của website. Firestore Rules chặn đọc dữ liệu khi chưa có phiên Google đã xác minh; GitHub Pages vẫn chỉ host frontend tĩnh. Ảnh minh họa cũ trong `public/images/biology/` vẫn là tài nguyên tĩnh công khai; ảnh mới trên Firebase Storage yêu cầu đăng nhập Google.
-- Đây là phương án miễn phí trong quota Firestore, không phải backend API tùy biến. Người dùng đã đăng nhập hợp lệ vẫn có thể dùng Firebase SDK/DevTools để đọc hoặc sao chép các câu hỏi mà Rules cho phép, kể cả truy vấn nhiều môn; Firestore Rules không có rate-limit theo tài khoản hay cơ chế chỉ trả một câu tại một thời điểm. Vì vậy cách này giảm lộ dữ liệu cho khách chưa đăng nhập nhưng không ngăn trích xuất bởi người được phép. Muốn kiểm soát từng câu, giới hạn tốc độ hoặc chấm đáp án kín cần backend Functions/Cloud Run và có thể cần bật billing.
-- Các nội dung được đóng gói ở các bản phát hành/commit công khai cũ không thể bị thu hồi chỉ bằng cách xóa file ở nhánh hiện tại. Tệp nhập JSON chỉ dùng tạm trên máy admin; không commit tệp đó.
+- **Không thể giấu hoặc bảo vệ nội dung câu hỏi bằng mã hóa phía trình duyệt.** `questionBank.json` và mã ứng dụng được gửi tới thiết bị người học; mã hóa/obfuscate trong bundle chỉ làm khó việc đọc chứ không ngăn tải hoặc giải mã. Website GitHub Pages cũng không thể chặn người dùng xem mã nguồn, lưu trang hay sao chép tài nguyên đã được tải về.
+- Trạng thái `open` được đồng bộ cùng metadata nhưng vẫn chỉ khóa giao diện: question bank đang đóng gói công khai trong ứng dụng. Muốn bảo vệ câu hỏi thật, cần chuyển câu hỏi/đáp án khỏi bundle, lưu ở backend và chỉ trả nội dung sau khi máy chủ xác minh quyền trên mỗi lần đọc. Không nhúng khóa bí mật vào JavaScript.
