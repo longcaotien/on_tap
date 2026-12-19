@@ -39,35 +39,40 @@ VITE_FIREBASE_PROJECT_ID=your-project
 VITE_FIREBASE_APP_ID=...
 VITE_FIREBASE_STORAGE_BUCKET=your-project.firebasestorage.app
 VITE_FIREBASE_DATABASE_URL=https://your-project-default-rtdb.firebaseio.com
+VITE_EMAILJS_SERVICE_ID=service_id
+VITE_EMAILJS_TEMPLATE_ID=template_id
+VITE_EMAILJS_PUBLIC_KEY=public_key
 VITE_ADMIN_EMAIL=admin@example.com
 ```
 
 Khởi động lại Vite sau khi thay đổi biến môi trường. Không đưa file `.env.local` lên Git. Nút **Dùng bản xem trước quản trị** chỉ xuất hiện trong môi trường phát triển và không phải đăng nhập thật.
 
-Khi triển khai bằng GitHub Actions, thêm các biến `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_DATABASE_URL` và `VITE_ADMIN_EMAIL` trong **Settings → Secrets and variables → Actions → Variables** của repository. `VITE_FIREBASE_DATABASE_URL` là tùy chọn; bật nó để báo cáo câu hỏi gửi trực tiếp từ trang web vào Firebase Realtime Database (quota riêng với Firestore). Lấy URL chính xác từ Firebase Console → Realtime Database. Storage bucket cũng có thể để trống nếu không tải ảnh. Workflow Pages sẽ dùng các biến này khi build. Sau lần deploy đầu tiên, bật GitHub Pages dùng GitHub Actions trong phần **Settings → Pages**.
+Khi triển khai bằng GitHub Actions, thêm các biến Firebase và EmailJS cần dùng trong **Settings → Secrets and variables → Actions → Variables** của repository. EmailJS cần `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID` và `VITE_EMAILJS_PUBLIC_KEY`; các giá trị này là thông tin client/public, không bao giờ đưa SMTP password hay private key vào frontend. Thêm `https://longcaotien.github.io` vào Allowed Origins của EmailJS. Realtime Database URL là tùy chọn; nếu bật, báo cáo cũng được lưu làm bản lưu trong app admin. Storage bucket có thể để trống nếu không tải ảnh. Workflow Pages dùng các biến này khi build. Sau lần deploy đầu tiên, bật GitHub Pages dùng GitHub Actions trong phần **Settings → Pages**.
 
-## Đồng bộ quản trị realtime qua Firestore
+## Báo cáo câu hỏi gửi thẳng tới email admin
 
-Khi Firebase được cấu hình, ứng dụng lắng nghe tài liệu `siteConfig/content` bằng Firestore `onSnapshot`. Lưu/chỉnh sửa môn học, bài hoặc trạng thái mở/khóa sẽ đẩy lên Firestore; các trang đang mở của mọi người nhận thay đổi ngay mà không tải lại. Nếu Firestore chưa cấu hình, ứng dụng vẫn chạy ở chế độ localStorage và chỉ đồng bộ các tab trên cùng trình duyệt. Trạng thái đồng bộ trong trang quản trị cho biết chế độ đang hoạt động.
+Khi EmailJS được cấu hình, người học gửi báo cáo ngay trong trang luyện tập; email được gửi tới người nhận cố định trong EmailJS template. Nếu `VITE_FIREBASE_DATABASE_URL` cũng được cấu hình, ứng dụng lưu thêm một bản sao trong Realtime Database để xem ở trang admin.
 
-1. Tạo Firestore Database như trước để đồng bộ môn học/bài và nội dung quản trị.
-2. Để tách báo cáo khỏi quota Firestore, tạo **Realtime Database** trong cùng project Firebase (bắt đầu ở chế độ khóa/production, không để công khai đọc). Sao chép URL database từ Console vào `VITE_FIREBASE_DATABASE_URL` và GitHub Actions Variables.
-3. Kiểm tra email quản trị trong `database.rules.json`, `firestore.rules` và `storage.rules` trùng với `VITE_ADMIN_EMAIL`; tài khoản phải xác minh email. Triển khai Rules cho báo cáo:
+1. Tạo tài khoản EmailJS, thêm email admin làm Email Service, rồi tạo template mới. Đặt trường **To Email** cố định cho email admin — không lấy người nhận từ dữ liệu do người học nhập.
+2. Trong template, dùng các tham số: `{{question_id}}`, `{{subject}}`, `{{topic}}`, `{{prompt}}`, `{{reason}}`, `{{details}}`, `{{reported_at}}`, `{{site_url}}`.
+3. Trong GitHub Actions Variables, thêm `VITE_EMAILJS_SERVICE_ID`, `VITE_EMAILJS_TEMPLATE_ID` và `VITE_EMAILJS_PUBLIC_KEY`. Chỉ dùng Public Key dành cho client; không đưa SMTP password hay private key vào website.
+4. Trong EmailJS, thêm `longcaotien.github.io` vào Allowed Origins. Chạy lại workflow Pages để build bundle với các biến mới.
+
+Khi đủ ba biến EmailJS, báo cáo được gửi qua email; Realtime Database chỉ là bản lưu tùy chọn. Nếu EmailJS chưa cấu hình, website vẫn dùng Realtime Database hoặc Firestore làm phương án dự phòng. Gói miễn phí EmailJS có hạn mức riêng; kiểm tra Usage và bật giới hạn chống lạm dụng.
+
+## Đồng bộ nội dung và Rules Firebase
+
+Firestore tiếp tục đồng bộ môn học, bài học và câu hỏi override. Tạo Firestore Database trong cùng project Firebase nếu chưa có. Nếu muốn lưu bản sao báo cáo trong admin, tạo Realtime Database ở chế độ khóa, thêm URL vào `VITE_FIREBASE_DATABASE_URL`, và kiểm tra email trong `database.rules.json`, `firestore.rules`, `storage.rules` khớp với `VITE_ADMIN_EMAIL`.
+
+Triển khai Rules trong đúng project:
 
 ```bash
 npx firebase-tools deploy --only database --project <FIREBASE_PROJECT_ID>
-```
-
-Quy tắc database cho phép tạo báo cáo giới hạn mà không cần đăng nhập, nhưng chỉ admin đã xác minh mới đọc và xử lý được. Nếu dùng Firestore cho nội dung quản trị hoặc Storage cho ảnh, triển khai Rules tương ứng riêng:
-
-```bash
 npx firebase-tools deploy --only firestore:rules --project <FIREBASE_PROJECT_ID>
 npx firebase-tools deploy --only storage --project <FIREBASE_PROJECT_ID>
 ```
 
-4. Trong GitHub Actions Variables, cấu hình `VITE_FIREBASE_DATABASE_URL` cùng các biến Firebase web và chạy lại Pages deploy để URL được đưa vào bundle. Không gửi giá trị cấu hình hay thông tin đăng nhập vào chat.
-
-Realtime Database có quota miễn phí riêng, nên báo cáo trong website tiếp tục gửi trực tiếp nhưng không dùng quota Firestore; mọi dịch vụ miễn phí vẫn có giới hạn sử dụng. Nếu database báo `permission-denied`, kiểm tra URL và deploy `database.rules.json`. Nếu báo `resource-exhausted`, kiểm tra Usage của Realtime Database và đợi quota làm mới hoặc chọn backend có mức sử dụng phù hợp. GitHub Pages không tự deploy Firebase Rules.
+Database Rules chỉ cho phép tạo báo cáo giới hạn và chỉ admin đã xác minh mới đọc/xử lý được. Mỗi dịch vụ miễn phí vẫn có quota; nếu Realtime Database hoặc EmailJS báo hết hạn mức, kiểm tra Usage của dịch vụ và đợi quota được làm mới. GitHub Pages không tự triển khai Firebase Rules.
 
 ## Tự nhận bản cập nhật sau khi GitHub deploy
 
