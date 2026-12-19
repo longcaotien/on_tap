@@ -63,11 +63,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    match /siteConfig/access {
+    match /siteConfig/accessMode {
       // Only the non-sensitive access mode is public; email entries are stored separately below.
       allow read: if true;
       allow create, update: if isVerifiedAdmin() && validAccessPolicy();
       allow delete: if false;
+    }
+
+    match /siteConfig/access {
+      // Legacy document may contain the old email arrays; keep it private and allow admin cleanup.
+      allow read: if isVerifiedAdmin();
+      allow delete: if isVerifiedAdmin();
+      allow create, update: if false;
     }
 
     match /accessEntries/{entryId} {

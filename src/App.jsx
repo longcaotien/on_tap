@@ -292,19 +292,32 @@ function App() {
       setAccessPolicyError('Firebase Firestore chưa được cấu hình; danh sách truy cập chưa thể đồng bộ.');
       return;
     }
-    const { doc, onSnapshot } = firestoreApi;
+    const { doc, getDoc, onSnapshot } = firestoreApi;
     setAccessPolicyReady(false);
     setAccessPolicyError('');
-    return onSnapshot(doc(db, 'siteConfig', 'access'), (snapshot) => {
-      setAccessPolicy(normalizeAccessPolicy(snapshot.exists() ? snapshot.data() : {}));
-      setAccessPolicyReady(true);
-      setAccessPolicyError('');
+    let active = true;
+    const unsubscribe = onSnapshot(doc(db, 'siteConfig', 'accessMode'), async (snapshot) => {
+      if (snapshot.exists()) {
+        setAccessPolicy(normalizeAccessPolicy(snapshot.data()));
+        setAccessPolicyReady(true);
+        setAccessPolicyError('');
+        return;
+      }
+      if (firestoreAdmin) {
+        try {
+          const legacy = await getDoc(doc(db, 'siteConfig', 'access'));
+          if (active) setAccessPolicy(normalizeAccessPolicy(legacy.exists() ? legacy.data() : {}));
+        } catch (error) { console.warn('Could not read the legacy access mode during admin migration', error); }
+      } else setAccessPolicy({ mode: 'all' });
+      if (active) { setAccessPolicyReady(true); setAccessPolicyError(''); }
     }, (error) => {
       console.error('Access policy listener failed', error);
+      if (!active) return;
       setAccessPolicyReady(true);
-      setAccessPolicyError('Không đọc được danh sách truy cập. Đang mở trang theo chế độ mặc định; kiểm tra Firestore Rules.');
+      setAccessPolicyError('Không đọc được chính sách truy cập. Đang mở trang theo chế độ mặc định; kiểm tra Firestore Rules.');
     });
-  }, [db, firestoreApi, authReady]);
+    return () => { active = false; unsubscribe(); };
+  }, [db, firestoreApi, authReady, firestoreAdmin]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -313,19 +326,42 @@ function App() {
       setAccessCheckReady(true);
       return;
     }
-    const { collection, getDocs, onSnapshot, query, where } = firestoreApi;
+    const { collection, doc, getDoc, getDocs, onSnapshot, query, where } = firestoreApi;
     const entriesRef = collection(db, 'accessEntries');
     if (firestoreAdmin) {
+      let active = true;
       setAccessCheckReady(false);
-      return onSnapshot(entriesRef, (snapshot) => {
-        setAccessEntries(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
-        setAccessCheckReady(true);
+      const unsubscribe = onSnapshot(entriesRef, async (snapshot) => {
+        if (!active) return;
+        if (snapshot.size) {
+          setAccessEntries(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
+          setAccessCheckReady(true);
+          return;
+        }
+        try {
+          const legacy = await getDoc(doc(db, 'siteConfig', 'access'));
+          if (!active) return;
+          const data = legacy.exists() ? legacy.data() : {};
+          const migrated = new Map();
+          (Array.isArray(data.allowedEmails) ? data.allowedEmails : []).forEach((email) => {
+            const value = String(email).trim();
+            if (validEmailAddress(value)) migrated.set(value.toLowerCase(), { email: value, decision: 'allow', id: encodeURIComponent(value.toLowerCase()) });
+          });
+          (Array.isArray(data.blockedEmails) ? data.blockedEmails : []).forEach((email) => {
+            const value = String(email).trim();
+            if (validEmailAddress(value)) migrated.set(value.toLowerCase(), { email: value, decision: 'block', id: encodeURIComponent(value.toLowerCase()) });
+          });
+          setAccessEntries([...migrated.values()]);
+        } catch (error) { console.warn('Could not load legacy access lists for admin migration', error); }
+        if (active) setAccessCheckReady(true);
       }, (error) => {
         console.error('Access entries listener failed', error);
+        if (!active) return;
         setAccessEntries([]);
         setAccessCheckReady(true);
         setAccessPolicyError('Không đọc được danh sách email; kiểm tra Firestore Rules đã được triển khai.');
       });
+      return () => { active = false; unsubscribe(); };
     }
     const email = String(user?.email || '').trim();
     if (!email) {
@@ -604,7 +640,7 @@ function App() {
     const desired = new Map();
     allowedEmails.forEach((email) => desired.set(email.toLowerCase(), { email, decision: 'allow' }));
     blockedEmails.forEach((email) => desired.set(email.toLowerCase(), { email, decision: 'block' }));
-    const { collection, doc, getDocs, serverTimestamp, setDoc, writeBatch } = firestoreApi;
+    const { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc, writeBatch } = firestoreApi;
     const entriesCollection = collection(db, 'accessEntries');
     const currentSnapshot = await getDocs(entriesCollection);
     const current = new Map(currentSnapshot.docs.map((entry) => [String(entry.data().email || '').toLowerCase(), entry]));
@@ -629,7 +665,8 @@ function App() {
       await batch.commit();
     }
     const normalized = { mode };
-    await setDoc(doc(db, 'siteConfig', 'access'), { ...normalized, updatedAt: serverTimestamp() });
+    await setDoc(doc(db, 'siteConfig', 'accessMode'), { ...normalized, updatedAt: serverTimestamp() });
+    await deleteDoc(doc(db, 'siteConfig', 'access'));
     setAccessPolicy(normalized);
     setToast('Đã lưu chính sách truy cập.');
   }
@@ -919,7 +956,7 @@ function AccessControlPanel({ policy, entries = [], ready, loadError, onSave }) 
       <label className={`access-mode-option ${mode === 'all' ? 'selected' : ''}`}><input type="radio" name="access-mode" checked={mode === 'all'} onChange={() => setMode('all')} /><span><b>Cho tất cả mọi người</b><small>Tài khoản có email trong danh sách chặn bị ẩn giao diện. Khách có thể bỏ qua chặn vì website không xác minh IP.</small></span></label>
       <label className={`access-mode-option ${mode === 'allowlist' ? 'selected' : ''}`}><input type="radio" name="access-mode" checked={mode === 'allowlist'} onChange={() => setMode('allowlist')} /><span><b>Chỉ email trong danh sách cho phép</b><small>Người học cần đăng nhập Google bằng đúng email đã thêm. Danh sách chặn luôn được ưu tiên.</small></span></label>
     </fieldset>
-    <form className="access-add-form" onSubmit={addEmail}><label htmlFor="access-email-input">Thêm email</label><div><select aria-label="Chọn danh sách" value={listTarget} onChange={(event) => setListTarget(event.target.value)}><option value="blocked">Chặn email</option><option value="allowed">Cho phép email</option></select><input id="access-email-input" type="text" value={emailInput} onChange={(event) => setEmailInput(event.target.value)} placeholder="hocvien@example.com" autoComplete="off" /><button className="outline-button" type="submit"><Plus size={15} /> Thêm</button></div><small>Có thể nhập nhiều email, cách nhau bằng dấu phẩy hoặc dấu cách.</small></form>
+    <form className="access-add-form" onSubmit={addEmail}><label htmlFor="access-email-input">Thêm email</label><div><select aria-label="Chọn danh sách" value={listTarget} onChange={(event) => setListTarget(event.target.value)}><option value="blocked">Chặn email</option><option value="allowed">Cho phép email</option></select><input id="access-email-input" type="text" value={emailInput} onChange={(event) => setEmailInput(event.target.value)} placeholder="hocvien@example.com" autoComplete="off" /><button className="outline-button" type="submit"><Plus size={15} /> Thêm</button></div><small>Có thể nhập nhiều email, cách nhau bằng dấu phẩy hoặc dấu cách. Nên nhập đúng email tài khoản Google đang đăng nhập.</small></form>
     {error && <div className="auth-error">{error}</div>}{notice && <div className="access-success">{notice}</div>}
     <div className="access-lists-grid"><EmailAccessList title="Email bị chặn" description="Các tài khoản này sẽ thấy màn hình hạn chế." items={blockedEmails} type="blocked" onRemove={removeEmail} /><EmailAccessList title="Email được cho phép" description={mode === 'allowlist' ? 'Chỉ các email này được vào khi bật chế độ giới hạn.' : 'Chỉ có hiệu lực khi chọn chế độ danh sách cho phép.'} items={allowedEmails} type="allowed" onRemove={removeEmail} /></div>
     <p className="access-admin-note"><LockKeyhole size={14} /> Tài khoản quản trị viên luôn được miễn chặn. Các thay đổi chỉ có hiệu lực sau khi nhấn “Lưu chính sách”.</p>
