@@ -39,3 +39,46 @@
 @media(max-width:680px){.access-lists-grid{grid-template-columns:1fr}.access-add-form>div{flex-wrap:wrap}.access-add-form select{flex:1}.access-add-form input{flex-basis:100%;order:2}.access-add-form button{flex:1}}
 .active-users-panel{display:grid;gap:12px}.active-users-note{margin:0;color:#8a9388;font-size:8px;line-height:1.6}.active-live-indicator{display:inline-flex;align-items:center;gap:5px;color:#64846a;font:7px var(--mono);letter-spacing:.5px}.active-live-indicator i,.active-user-dot{width:7px;height:7px;border-radius:50%;background:#6fa675;box-shadow:0 0 0 3px #6fa67518}.active-users-list{display:grid;gap:7px}.active-user-row{min-width:0;display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid #e8ebe4;border-radius:8px;background:#fffefa}.active-user-dot{flex:none}.active-user-info{min-width:0;flex:1;display:grid;gap:3px}.active-user-info b{overflow-wrap:anywhere;color:#526255;font-size:8px}.active-user-info span{color:#999f96;font-size:7px}.active-admin-badge,.active-blocked-badge{flex:none;padding:5px 7px;border-radius:12px;background:#eff2eb;color:#738071;font:7px var(--mono)}.active-blocked-badge{background:#fbefea;color:#a96b59}.active-block-button{width:auto!important;min-width:60px;padding:0 8px;font-size:7px}
 @media(max-width:560px){.active-user-row{gap:7px;padding:9px}.active-block-button{min-width:48px;padding:0 6px}}
+
+/* ===== Nâng cấp chuyển động (GSAP + Motion) ===== */
+.page-motion{min-width:0}
+.dashboard-scope{min-width:0}
+
+/* Chỉ báo menu trượt giữa các mục (Motion layoutId) */
+.nav-item{position:relative;isolation:isolate}
+.nav-item.selected{background:transparent;box-shadow:none}
+.nav-pill{position:absolute;inset:0;z-index:-1;border-radius:9px;background:#eaf0e9;box-shadow:inset 3px 0 #6c9576;pointer-events:none}
+.nav-item>svg{transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.nav-item:hover>svg{transform:translateX(2px) scale(1.06)}
+
+/* Toast do Motion điều khiển transform nên bỏ căn giữa bằng translate */
+.toast{left:0;right:0;margin-inline:auto;width:max-content;max-width:calc(100vw - 32px);transform:none;animation:none;white-space:normal}
+
+/* Thẻ môn học: GSAP nghiêng 3D, CSS chỉ lo bóng đổ */
+.subject-card{transition:box-shadow .25s ease,border-color .25s ease;transform-style:preserve-3d;will-change:transform}
+.subject-card:hover{transform:none;box-shadow:0 12px 28px color-mix(in srgb,var(--accent) 18%,transparent),0 2px 0 color-mix(in srgb,var(--accent) 14%,#fff);border-color:color-mix(in srgb,var(--accent) 38%,#fff)}
+.subject-card .card-decoration{transition:transform .5s cubic-bezier(.22,1,.36,1),opacity .3s}
+.subject-card:hover .card-decoration{transform:rotate(18deg) scale(1.15)}
+.subject-card .subject-icon{transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+.subject-card:hover .subject-icon{transform:rotate(-8deg) scale(1.08)}
+
+/* Phản hồi khi bấm và rê chuột */
+.hero-button,.primary-button,.card-open,.quick-link,.text-link,.schedule-link,.filter-pills button{transition:transform .14s ease,background-color .2s,box-shadow .2s,color .2s}
+.primary-button:active:not(:disabled),.card-open:active:not(:disabled),.filter-pills button:active{transform:scale(.97)}
+.card-open svg,.text-link svg,.quick-link svg,.schedule-link svg,.hero-button svg{transition:transform .25s cubic-bezier(.22,1,.36,1)}
+.card-open:hover:not(:disabled) svg,.text-link:hover svg,.quick-link:hover svg,.schedule-link:hover svg,.hero-button:hover svg{transform:translateX(4px)}
+.lesson-row{transition:background-color .2s,padding .25s cubic-bezier(.22,1,.36,1)}
+.lesson-row:hover{background:#f7f5ee;padding-left:8px}
+.lesson-row .lesson-arrow{transition:transform .25s cubic-bezier(.22,1,.36,1),opacity .2s;opacity:.55}
+.lesson-row:hover .lesson-arrow{transform:translateX(4px);opacity:1}
+.search-box{transition:box-shadow .25s,border-color .25s,background-color .25s}
+.search-box:focus-within{box-shadow:0 0 0 3px #d9895a33;border-color:#d9895a}
+.notification-button i{animation:notifyPulse 2.4s ease-in-out infinite}
+.live-dot{animation:notifyPulse 2s ease-in-out infinite}
+@keyframes notifyPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}
+
+/* Người dùng bật "giảm chuyển động": tắt mọi hiệu ứng trang trí */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+  .subject-card{will-change:auto}
+}
