@@ -18,7 +18,7 @@ service cloud.firestore {
 
     function validQuestionReport() {
       return request.resource.data.keys().hasOnly([
-          'questionId', 'subject', 'topic', 'prompt', 'reason', 'details', 'status', 'createdAt'
+          'questionId', 'subject', 'topic', 'prompt', 'reason', 'details', 'status', 'createdAt', 'reporterEmail'
         ])
         && request.resource.data.questionId is string
         && request.resource.data.questionId.size() > 0
@@ -33,6 +33,8 @@ service cloud.firestore {
         && request.resource.data.reason.size() <= 80
         && request.resource.data.details is string
         && request.resource.data.details.size() <= 1200
+        && (!request.resource.data.keys().hasAny(['reporterEmail'])
+          || (request.resource.data.reporterEmail is string && request.resource.data.reporterEmail.size() <= 254))
         && request.resource.data.status == 'open'
         && request.resource.data.createdAt == request.time;
     }

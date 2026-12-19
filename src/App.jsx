@@ -425,6 +425,8 @@ function App() {
     setToast('Đã lưu câu hỏi; người học sẽ nhận nội dung mới ngay khi kết nối.');
   }
   async function reportQuestion(question, reason, details) {
+    const email = String(user?.email || '').trim().slice(0, 254);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Email không hợp lệ. Kiểm tra địa chỉ email rồi thử lại.');
     const report = {
       questionId: String(question.id).slice(0, 180),
       subject: String(question.subject || '').slice(0, 40),
@@ -432,6 +434,7 @@ function App() {
       prompt: String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 1200),
       reason: String(reason).slice(0, 80),
       details: String(details || '').slice(0, 1200),
+      ...(email ? { reporterEmail: email } : {}),
       status: 'open',
     };
     let timer;
@@ -457,6 +460,7 @@ function App() {
                   prompt: report.prompt,
                   reason: report.reason,
                   details: report.details || '(Không có mô tả thêm)',
+                  email: report.reporterEmail || '',
                   reported_at: new Date().toLocaleString('vi-VN'),
                   site_url: `${window.location.origin}${window.location.pathname}`,
                 },
@@ -605,7 +609,7 @@ function App() {
       </header>
       <div className="page-content">
         {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
@@ -762,7 +766,7 @@ function ReportReviewCard({ report, saving, onUpdate }) {
   const [note, setNote] = useState(report.reviewNote || '');
   return <article className={`report-review-card ${report.status === 'open' ? 'needs-review' : ''}`}>
     <div className="report-review-head"><span className={`status-label ${report.status === 'open' ? '' : 'active'}`}>{report.status === 'open' ? 'CHỜ XEM XÉT' : 'ĐÃ XEM XÉT'}</span><span>{report.subject} · {report.topic}</span><time>{formatReportDate(report.createdAt)}</time></div>
-    <h3>{report.reason || 'Báo cáo câu hỏi'}</h3><p className="report-question-copy">{report.prompt}</p>{report.details && <p className="report-details"><b>Ghi chú:</b> {report.details}</p>}
+    <h3>{report.reason || 'Báo cáo câu hỏi'}</h3><p className="report-question-copy">{report.prompt}</p>{report.details && <p className="report-details"><b>Ghi chú:</b> {report.details}</p>}{report.reporterEmail && <p className="report-contact"><b>Email người gửi:</b> <a href={`mailto:${encodeURIComponent(report.reporterEmail)}`}>{report.reporterEmail}</a></p>}
     <label className="report-review-note">Ghi chú xử lý<textarea rows="2" value={note} onChange={(event) => setNote(event.target.value)} placeholder="Ví dụ: Đã sửa đáp án và giải thích…" /></label>
     <div className="report-review-actions"><button className="outline-button" disabled={saving} onClick={() => onUpdate(report, report.status === 'open' ? 'reviewed' : 'open', note)}>{saving ? 'Đang lưu…' : report.status === 'open' ? 'Đánh dấu đã xem' : 'Mở lại báo cáo'}</button></div>
   </article>;
