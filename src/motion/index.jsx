@@ -6,17 +6,11 @@ import { MotionConfig } from 'motion/react';
  * Lớp animation dùng chung cho Góc Ôn Tập.
  *  - Motion (motion/react): chuyển trang, chỉ báo menu, toast, modal — những thứ gắn với vòng đời React.
  *  - GSAP: hero, số đếm, thanh tiến độ, nghiêng thẻ — timeline và hiệu ứng liên tục.
- * Mọi hiệu ứng đều tắt khi người dùng bật "giảm chuyển động" (prefers-reduced-motion).
  */
 
-const REDUCED = '(prefers-reduced-motion: reduce)';
-const NO_PREF = '(prefers-reduced-motion: no-preference)';
-
-export const prefersReducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.(REDUCED).matches;
-
-/** Bọc toàn bộ app: Motion tự tắt chuyển động theo cài đặt hệ thống. */
+/** Bọc app để chia sẻ cấu hình chuyển động giữa các thành phần. */
 export function MotionProvider({ children }) {
-  return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
+  return <MotionConfig reducedMotion="never">{children}</MotionConfig>;
 }
 
 export const pageTransition = {
@@ -43,11 +37,6 @@ export function CountUp({ value, locale = 'vi-VN', duration = 1.1, delay = 0.45 
     const el = ref.current;
     if (!el) return undefined;
     const format = (n) => Math.round(n).toLocaleString(locale);
-    if (prefersReducedMotion()) {
-      el.textContent = format(end);
-      previous.current = end;
-      return undefined;
-    }
     const first = previous.current === null;
     const state = { n: first ? 0 : previous.current };
     el.textContent = format(state.n);
@@ -75,7 +64,7 @@ export function useDashboardMotion(scopeRef) {
     if (!scope) return undefined;
     const mm = gsap.matchMedia(scope);
 
-    mm.add(NO_PREF, () => {
+    mm.add('(min-width: 0px)', () => {
       const tl = gsap.timeline({ defaults: { ease: 'power3.out' } });
       tl.from('.welcome-line > *', { y: -10, autoAlpha: 0, duration: 0.45, stagger: 0.08 })
         .from('.hero-card', { y: 26, autoAlpha: 0, duration: 0.7 }, 0.05)
@@ -113,7 +102,7 @@ export function useTilt(ref, { max = 5, lift = 3 } = {}) {
     const el = ref.current;
     if (!el) return undefined;
     const mm = gsap.matchMedia();
-    mm.add(`(hover: hover) and (pointer: fine) and ${NO_PREF}`, () => {
+    mm.add('(hover: hover) and (pointer: fine)', () => {
       const rx = gsap.quickTo(el, 'rotationX', { duration: 0.5, ease: 'power3.out' });
       const ry = gsap.quickTo(el, 'rotationY', { duration: 0.5, ease: 'power3.out' });
       const y = gsap.quickTo(el, 'y', { duration: 0.4, ease: 'power3.out' });
@@ -145,7 +134,7 @@ export function useMagnet(ref, strength = 0.22) {
     const el = ref.current;
     if (!el) return undefined;
     const mm = gsap.matchMedia();
-    mm.add(`(hover: hover) and (pointer: fine) and ${NO_PREF}`, () => {
+    mm.add('(hover: hover) and (pointer: fine)', () => {
       const x = gsap.quickTo(el, 'x', { duration: 0.45, ease: 'power3.out' });
       const y = gsap.quickTo(el, 'y', { duration: 0.45, ease: 'power3.out' });
       const move = (event) => {

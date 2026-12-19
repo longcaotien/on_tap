@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, useTilt } from './motion/index.jsx';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
+import { animate, stagger } from 'animejs';
 const PracticePage = lazy(() => import('./Practice.jsx'));
 const QuestionAdminPage = lazy(() => import('./QuestionAdmin.jsx'));
 
@@ -42,6 +43,9 @@ function normalizeRecords(value, fallback, requiredFields) {
 function normalizeSubjects(value) { return normalizeRecords(value, subjectDefaults, ['id', 'title']); }
 function normalizeLessons(value) { return normalizeRecords(value, seedLessons, ['id', 'subjectId', 'title']); }
 function normalizeProgress(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+function hasGoogleLogin(user) {
+  return Boolean(user?.email && user.emailVerified && user.providerData?.some((provider) => provider.providerId === 'google.com'));
+}
 function useSyncedLocalState(key, fallback, normalize) {
   const [value, setValue] = useState(() => normalize(readStore(key, fallback)));
 
@@ -143,6 +147,7 @@ function App() {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Tất cả');
   const [modal, setModal] = useState('');
+  const [pendingPractice, setPendingPractice] = useState(null);
   const [toast, setToast] = useState('');
   const [editing, setEditing] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
@@ -150,6 +155,9 @@ function App() {
   const [syncStatus, setSyncStatus] = useState('connecting');
   const [remoteReady, setRemoteReady] = useState(false);
   const [questionOverrides, setQuestionOverrides] = useState([]);
+  const [bankQuestions, setBankQuestions] = useState([]);
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankQuestionError, setBankQuestionError] = useState('');
   const [questionReports, setQuestionReports] = useState([]);
   const [accessPolicy, setAccessPolicy] = useState({ mode: 'all' });
   const [accessPolicyReady, setAccessPolicyReady] = useState(false);
@@ -203,6 +211,26 @@ function App() {
     const timer = window.setTimeout(() => applyReleaseUpdate(updateVersion), 1000);
     return () => window.clearTimeout(timer);
   }, [updateVersion, page]);
+  useEffect(() => {
+    const pageContent = document.querySelector('.page-content');
+    const sections = pageContent ? Array.from(pageContent.children) : [];
+    if (!sections.length) return undefined;
+    const entrance = animate(sections, {
+      opacity: [0, 1],
+      y: [16, 0],
+      delay: stagger(42),
+      duration: 480,
+      ease: 'outQuint',
+    });
+    return () => entrance.cancel();
+  }, [page]);
+  useEffect(() => {
+    if (page !== 'home') return undefined;
+    const art = document.querySelector('.hero-art');
+    if (!art) return undefined;
+    const float = animate(art, { y: [0, -5], duration: 2600, ease: 'inOutSine', loop: true, alternate: true });
+    return () => float.revert();
+  }, [page]);
   useEffect(() => {
     if (!authReady) return;
     if (!db) {
@@ -296,6 +324,47 @@ function App() {
       setCloudContentError('Không đọc được câu hỏi cloud. Kiểm tra kết nối Firestore và Rules.');
     });
   }, [db, firestoreApi, page, firestoreAdmin, practiceSubject, practiceLessonQuestions.length]);
+
+  useEffect(() => {
+    const isPractice = page === 'practice' && practiceLessonQuestions.length === 0;
+    const isBankAdmin = page === 'admin' && firestoreAdmin;
+    if (!isPractice && !isBankAdmin) {
+      setBankQuestions([]);
+      setBankLoading(false);
+      setBankQuestionError('');
+      return;
+    }
+    if (isPractice && (!hasGoogleLogin(user) || accessDenied)) {
+      setBankQuestions([]);
+      setBankLoading(false);
+      setBankQuestionError('Cần đăng nhập Google đã xác minh để tải dữ liệu.');
+      return;
+    }
+    if (!db || !firestoreApi) {
+      setBankQuestions([]);
+      setBankLoading(false);
+      setBankQuestionError('Firestore chưa được cấu hình. Ngân hàng câu hỏi hiện chỉ được lưu trên Firestore, không còn nằm trong bản web.');
+      return;
+    }
+    const { collection, onSnapshot, query, where } = firestoreApi;
+    const bankRef = collection(db, 'bankQuestions');
+    const source = isBankAdmin ? bankRef : query(bankRef, where('subject', '==', practiceSubject));
+    setBankQuestions([]);
+    setBankLoading(true);
+    setBankQuestionError('');
+    return onSnapshot(source, (snapshot) => {
+      setBankQuestions(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
+      setBankLoading(false);
+      setBankQuestionError('');
+    }, (error) => {
+      console.error('Question bank listener failed', error);
+      setBankQuestions([]);
+      setBankLoading(false);
+      setBankQuestionError(error.code === 'permission-denied'
+        ? 'Firebase Rules đã từ chối quyền đọc. Hãy đăng nhập Google đã xác minh và triển khai phiên bản Firestore Rules mới.'
+        : 'Không kết nối được ngân hàng câu hỏi trên Firestore. Kiểm tra mạng và hạn mức miễn phí Firebase.');
+    });
+  }, [page, practiceSubject, practiceLessonQuestions.length, db, firestoreApi, firestoreAdmin, user, accessDenied]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -506,18 +575,31 @@ function App() {
     if (window.location.pathname !== destination) window.history.pushState({}, '', destination);
     setPage(nextPage); setMobileNav(false); window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  function openPractice(subjectId = 'biology', type = 'all', lessonQuestions = []) {
+  function launchPractice(subjectId, type = 'all', lessonQuestions = [], progressSubjectId = '') {
     const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
     const subject = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === bankSubjectId || item.id === bankSubjectId);
     if (!subject || !subject.open || !['biology', 'physics', 'chemistry'].includes(bankSubjectId)) {
       setToast(subject ? `Môn ${subject.title} đang tạm khóa.` : 'Môn học này chưa có kho câu hỏi được tích hợp.');
       return false;
     }
+    if (progressSubjectId) {
+      const progressSubject = subjects.find((item) => item.id === progressSubjectId);
+      if (progressSubject) setProgress((current) => ({ ...current, [progressSubject.id]: Math.min(Number(progressSubject.lessons || 0), Number(current[progressSubject.id] || 0) + 1) }));
+    }
     setPracticeSubject(bankSubjectId);
     setPracticeType(type);
     setPracticeLessonQuestions(lessonQuestions);
     goTo('practice');
     return true;
+  }
+  function openPractice(subjectId = 'biology', type = 'all', lessonQuestions = [], progressSubjectId = '') {
+    if (!hasGoogleLogin(user)) {
+      setPendingPractice({ subjectId, type, lessonQuestions, progressSubjectId });
+      setAuthError('Đăng nhập bằng tài khoản Google/Gmail để vào khu vực kiểm tra và ôn tập.');
+      setModal('login');
+      return false;
+    }
+    return launchPractice(subjectId, type, lessonQuestions, progressSubjectId);
   }
   function openPracticeHub() {
     const current = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === practiceSubject || item.id === practiceSubject);
@@ -529,8 +611,18 @@ function App() {
   }
   async function googleLogin() {
     if (!auth) { setAuthError('Chưa có cấu hình Firebase. Hãy thêm các biến VITE_FIREBASE_* theo README để bật đăng nhập Google.'); return; }
-    try { await signInWithPopup(auth, new GoogleAuthProvider()); setModal(''); setToast('Đăng nhập thành công'); }
-    catch (error) { setAuthError(error.code === 'auth/popup-closed-by-user' ? 'Cửa sổ đăng nhập đã đóng.' : `Không thể đăng nhập: ${error.message}`); }
+    try {
+      const credential = await signInWithPopup(auth, new GoogleAuthProvider());
+      if (!hasGoogleLogin(credential.user)) { setAuthError('Hãy đăng nhập bằng tài khoản Google/Gmail để tiếp tục.'); return; }
+      setUser(credential.user);
+      setModal('');
+      setToast('Đăng nhập Google thành công');
+      const nextPractice = pendingPractice;
+      if (nextPractice) {
+        setPendingPractice(null);
+        launchPractice(nextPractice.subjectId, nextPractice.type, nextPractice.lessonQuestions, nextPractice.progressSubjectId);
+      }
+    } catch (error) { setAuthError(error.code === 'auth/popup-closed-by-user' ? 'Cửa sổ đăng nhập đã đóng.' : `Không thể đăng nhập: ${error.message}`); }
   }
   function previewLogin() { setUser({ email: 'preview@ontap.local', displayName: 'Admin bản xem trước', photoURL: '' }); setModal(''); setAuthError(''); setToast('Đã vào chế độ quản trị bản xem trước'); }
   async function logout() { if (auth) await signOut(auth); setUser(null); goTo('home'); setToast('Đã đăng xuất'); }
@@ -568,6 +660,30 @@ function App() {
       throw error;
     }
   }
+  async function importQuestionBank(questions) {
+    if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Chỉ admin đã xác minh mới được nhập ngân hàng lên Firestore.');
+    if (!Array.isArray(questions) || !questions.length || questions.length > 400) throw new Error('Tệp cần có từ 1 đến 400 câu hỏi để nhập an toàn trong một giao dịch.');
+    const allowedSubjects = new Set(['biology', 'physics', 'chemistry']);
+    const allowedTypes = new Set(['mcq', 'truefalse', 'short']);
+    const seen = new Set();
+    for (const question of questions) {
+      if (!question || typeof question.id !== 'string' || !question.id || question.id.includes('/') || !allowedSubjects.has(question.subject) || !allowedTypes.has(question.type) || typeof question.prompt !== 'string' || !question.prompt.trim()) {
+        throw new Error('Tệp chứa câu hỏi thiếu mã, môn học, dạng câu hoặc nội dung hợp lệ.');
+      }
+      if (seen.has(question.id)) throw new Error(`Mã câu hỏi bị trùng: ${question.id}`);
+      seen.add(question.id);
+    }
+    const { doc, writeBatch } = firestoreApi;
+    for (let start = 0; start < questions.length; start += 400) {
+      const batch = writeBatch(db);
+      questions.slice(start, start + 400).forEach((question) => {
+        batch.set(doc(db, 'bankQuestions', question.id), question);
+      });
+      await batch.commit();
+    }
+    setToast(`Đã nhập ${questions.length} câu hỏi vào Firestore. Không còn đóng gói bộ câu hỏi trong website.`);
+  }
+
   async function saveQuestion(question, imageFile) {
     if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Cần đăng nhập quản trị và kết nối Firestore để lưu câu hỏi.');
     const { doc, serverTimestamp, setDoc } = firestoreApi;
@@ -698,13 +814,16 @@ function App() {
     for (const [emailKey, entry] of current) {
       const desiredEntry = desired.get(emailKey);
       if (!desiredEntry) operations.push({ type: 'delete', ref: entry.ref });
-      else if (entry.data().decision !== desiredEntry.decision || entry.data().email !== desiredEntry.email) {
+      else if (entry.id !== emailKey) {
+        operations.push({ type: 'set', ref: doc(db, 'accessEntries', emailKey), data: { ...desiredEntry, updatedAt: serverTimestamp() } });
+        operations.push({ type: 'delete', ref: entry.ref });
+      } else if (entry.data().decision !== desiredEntry.decision || entry.data().email !== desiredEntry.email) {
         operations.push({ type: 'set', ref: entry.ref, data: { ...desiredEntry, updatedAt: serverTimestamp() } });
       }
       desired.delete(emailKey);
     }
     for (const desiredEntry of desired.values()) {
-      operations.push({ type: 'set', ref: doc(db, 'accessEntries', encodeURIComponent(desiredEntry.email.toLowerCase())), data: { ...desiredEntry, updatedAt: serverTimestamp() } });
+      operations.push({ type: 'set', ref: doc(db, 'accessEntries', desiredEntry.email.toLowerCase()), data: { ...desiredEntry, updatedAt: serverTimestamp() } });
     }
     for (let start = 0; start < operations.length; start += 450) {
       const batch = writeBatch(db);
@@ -755,7 +874,6 @@ function App() {
     const subject = subjects.find((item) => item.id === lesson.subjectId);
     if (!subject) { setToast('Không tìm thấy môn học của bài này'); return; }
     if (!lesson.open || !subject.open) { setToast('Bài học hoặc môn này đang tạm khóa.'); return; }
-    setProgress((current) => ({ ...current, [subject.id]: Math.min(Number(subject.lessons || 0), Number(current[subject.id] || 0) + 1) }));
     const bankSubject = ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id;
     const lessonQuestions = (lesson.questions || []).filter((question) => question.prompt && question.answer).map((question, index) => ({
       id: question.id || `${lesson.id}-q${index + 1}`,
@@ -769,7 +887,7 @@ function App() {
       figure: question.imageUrl ? { kind: 'image', url: question.imageUrl } : undefined,
       rawHtml: false,
     }));
-    openPractice(subject.id, 'all', lessonQuestions);
+    openPractice(subject.id, 'all', lessonQuestions, subject.id);
   }
   function resetProgress() { if (window.confirm('Đặt lại tiến độ trên thiết bị này?')) { setProgress({}); setToast('Đã đặt lại tiến độ'); } }
 
@@ -817,7 +935,8 @@ function App() {
         <AnimatePresence mode="wait" initial={false}>
         <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate" exit="exit">
         {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && !hasGoogleLogin(user) && <div className="practice-locked"><span><LockKeyhole size={24}/></span><h2>Cần đăng nhập Google</h2><p>Đăng nhập bằng tài khoản Google/Gmail đã xác minh để tải ngân hàng câu hỏi.</p><button className="check-answer-button" onClick={() => { setAuthError(''); setModal('login'); }}>Đăng nhập Google <ArrowRight size={15}/></button></div>}
+        {page === 'practice' && hasGoogleLogin(user) && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} bankQuestions={bankQuestions} bankLoading={bankLoading} bankError={bankQuestionError} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
@@ -926,6 +1045,13 @@ function AdminPage({
   onToggleSubject, onToggleLesson, onAddSubject, onAddLesson,
 }) {
   const [tab, setTab] = useState('subjects');
+  const adminPanelRef = useRef(null);
+  useEffect(() => {
+    const panels = adminPanelRef.current ? Array.from(adminPanelRef.current.children) : [];
+    if (!panels.length) return undefined;
+    const entrance = animate(panels, { opacity: [0, 1], y: [10, 0], delay: stagger(32), duration: 360, ease: 'outQuint' });
+    return () => entrance.cancel();
+  }, [tab]);
   const statusLabels = { connecting: 'ĐANG KẾT NỐI', saving: 'ĐANG LƯU…', synced: 'ĐÃ ĐỒNG BỘ', offline: 'ĐANG NGOẠI TUYẾN', error: 'LỖI ĐỒNG BỘ', local: 'CHỈ TRÊN THIẾT BỊ', missing: 'CHƯA CÓ DỮ LIỆU CLOUD' };
   const syncMessage = syncStatus === 'synced'
     ? 'Firestore đang đồng bộ realtime tới mọi thiết bị. Sau khi lưu, học sinh nhận thay đổi mà không cần tải lại.'
@@ -948,6 +1074,7 @@ function AdminPage({
       <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>Đang hoạt động</button>
       <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>Quyền truy cập</button>
     </div>
+    <div className="admin-tab-view" ref={adminPanelRef}>
     {tab === 'subjects' && <>
       <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">DANH SÁCH LIÊN KẾT</span><h3>Các môn học</h3></div><button className="primary-button" onClick={onAddSubject}><Plus size={16} /> Thêm môn học</button></div>
       <div className="admin-list">{subjects.map((subject) => <div className="admin-row" key={subject.id}><span className={`admin-row-icon ${subject.color}`}><IconFor name={subject.icon} size={19} /></span><div className="admin-row-main"><strong>{subject.title}</strong><small>{subject.source || subject.url}</small></div><span className="admin-count">{subject.lessons} câu</span><button className={`switch ${subject.open ? 'on' : ''}`} onClick={() => onToggleSubject(subject)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditSubject(subject)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveSubject(subject)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
@@ -956,10 +1083,11 @@ function AdminPage({
       <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">BÀI ĐANG HIỂN THỊ</span><h3>Lịch bài học & kiểm tra</h3></div><button className="primary-button" onClick={onAddLesson}><Plus size={16} /> Tạo bài mới</button></div>
       <div className="admin-list">{lessons.map((lesson) => <div className="admin-row" key={lesson.id}><span className={`admin-row-icon ${subjects.find((item) => item.id === lesson.subjectId)?.color || 'blue'}`}><CalendarDays size={18} /></span><div className="admin-row-main"><strong>{lesson.title}</strong><small>{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Chưa chọn môn'} · {lesson.kind} · {(lesson.questions || []).length} câu</small></div><span className={`status-label ${lesson.open ? 'active' : ''}`}>{lesson.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span><button className={`switch ${lesson.open ? 'on' : ''}`} onClick={() => onToggleLesson(lesson)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditLesson(lesson)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveLesson(lesson)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
     </>}
-    {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage overrides={questionOverrides} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} cloudError={cloudError} /></Suspense>}
+    {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage bankQuestions={bankQuestions} bankLoading={bankLoading} overrides={questionOverrides} onImportBank={importQuestionBank} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} cloudError={bankQuestionError || cloudError} /></Suspense>}
     {tab === 'reports' && <QuestionReportsPanel reports={questionReports} onResolve={onResolveReport} />}
     {tab === 'users' && <ActiveUsersPanel users={activeUsers} entries={accessEntries} loadError={activeUsersError} onBlock={onBlockActiveUser} />}
     {tab === 'access' && <AccessControlPanel policy={accessPolicy} entries={accessEntries} ready={accessPolicyReady} loadError={accessPolicyError} onSave={onSaveAccessPolicy} />}
+    </div>
     <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Dữ liệu chính đã đồng bộ lên Firestore. Câu hỏi và báo cáo cũng cần Firestore Rules được triển khai.' : 'Thay đổi cục bộ có thể không xuất hiện trên thiết bị khác cho tới khi Firebase/Firestore đã kết nối và báo “Đã đồng bộ”.'}</div>
   </>;
 }
@@ -977,12 +1105,19 @@ function isSessionRecent(entry, now = Date.now()) {
 }
 function ActiveUsersPanel({ users = [], entries = [], loadError, onBlock }) {
   const [now, setNow] = useState(Date.now());
+  const listRef = useRef(null);
   const [blocking, setBlocking] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 10_000);
     return () => window.clearInterval(timer);
   }, []);
+  useEffect(() => {
+    const rows = listRef.current ? Array.from(listRef.current.children) : [];
+    if (!rows.length) return undefined;
+    const entrance = animate(rows, { opacity: [0, 1], x: [12, 0], delay: stagger(35), duration: 320, ease: 'outQuint' });
+    return () => entrance.cancel();
+  }, [users.length]);
   const activeUsers = users.filter((entry) => isSessionRecent(entry, now)).sort((a, b) => sessionTimeMs(b) - sessionTimeMs(a));
   const decisions = new Map(entries.map((entry) => [String(entry.email || '').toLowerCase(), entry.decision]));
   async function block(email) {
@@ -996,7 +1131,7 @@ function ActiveUsersPanel({ users = [], entries = [], loadError, onBlock }) {
     <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">TRONG 2 PHÚT GẦN NHẤT</span><h3>{activeUsers.length} tài khoản đang hoạt động</h3></div><span className="active-live-indicator"><i /> CẬP NHẬT TRỰC TIẾP</span></div>
     <p className="active-users-note">Chỉ hiển thị tài khoản đã đăng nhập và đang mở website. Email chỉ admin đọc được; nút chặn áp dụng ngay cho phiên đang mở khi thiết bị còn kết nối.</p>
     {loadError && <div className="admin-cloud-error">{loadError}</div>}{error && <div className="auth-error">{error}</div>}
-    {activeUsers.length ? <div className="active-users-list">{activeUsers.map((entry) => {
+    {activeUsers.length ? <div className="active-users-list" ref={listRef}>{activeUsers.map((entry) => {
       const decision = decisions.get(String(entry.email || '').toLowerCase());
       const isAdminEmail = String(entry.email || '').toLowerCase() === ADMIN_EMAIL;
       const age = Math.max(0, Math.floor((now - sessionTimeMs(entry)) / 1000));
@@ -1113,7 +1248,7 @@ function AdminLockPage({ onHome, onLogin }) { return <div className="admin-lock-
 function EmptyNotice({ text }) { return <div className="empty-notice"><span>✳</span><p>{text}</p></div>; }
 
 function LoginModal({ onClose, onGoogle, onPreview, preview, error }) {
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="login-modal modal-card"><button className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button><div className="login-mark"><BookOpen size={24} /></div><span className="eyebrow">CHÀO MỪNG BẠN TRỞ LẠI</span><h2>Mở trang học<br /><em>theo cách của bạn.</em></h2><p>Đăng nhập Google để tiếp tục với tài khoản của bạn.</p><button className="google-button" onClick={onGoogle}><span className="google-g">G</span> Tiếp tục với Google <ArrowRight size={16} /></button>{preview && <><div className="login-separator"><span />hoặc<span /></div><button className="preview-login" onClick={onPreview}>Dùng bản xem trước quản trị <ArrowRight size={15} /></button></>}{error && <div className="auth-error"><CircleHelp size={16} /><span>{error}</span></div>}<div className="login-foot"><LockKeyhole size={13} /> Đăng nhập thật yêu cầu cấu hình Firebase của bạn.</div></div></div>;
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="login-modal modal-card"><button className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button><div className="login-mark"><BookOpen size={24} /></div><span className="eyebrow">CHÀO MỪNG BẠN TRỞ LẠI</span><h2>Mở trang học<br /><em>theo cách của bạn.</em></h2><p>Đăng nhập bằng Gmail/Google để vào khu vực kiểm tra và ôn tập.</p><button className="google-button" onClick={onGoogle}><span className="google-g">G</span> Tiếp tục với Google <ArrowRight size={16} /></button>{preview && <><div className="login-separator"><span />hoặc<span /></div><button className="preview-login" onClick={onPreview}>Dùng bản xem trước quản trị <ArrowRight size={15} /></button></>}{error && <div className="auth-error"><CircleHelp size={16} /><span>{error}</span></div>}<div className="login-foot"><LockKeyhole size={13} /> Đăng nhập thật yêu cầu cấu hình Firebase của bạn.</div></div></div>;
 }
 
 function SubjectModal({ subject, onClose, onSave }) {
