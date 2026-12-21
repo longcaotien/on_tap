@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, Flag, ListChecks, LockKeyhole, Maximize2, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, FastForward, Filter, Flag, ListChecks, LockKeyhole, Maximize2, Pause, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import katex from 'katex';
 import 'katex/contrib/mhchem';
@@ -32,6 +32,19 @@ import {
   useProgressBarMotion,
   useRailAutoScroll,
 } from './motion/practice.jsx';
+import {
+  useAutoAdvance,
+  useHorizontalSwipe,
+  useIdleQuestionPrefetch,
+  useQuestionScrollAnchor,
+  useTapGuard,
+} from './motion/usePracticeOptimizers.js';
+
+const AUTO_ADVANCE_KEY = 'ontap-hub-auto-advance-v1';
+const AUTO_ADVANCE_FAST_MS = 750;
+const AUTO_ADVANCE_SLOW_MS = 2600;
+const AUTO_ADVANCE_SLOW_LONG_MS = 3400;
+const RICH_TOKEN_RE = /(\{\{[^}]+?\}\}|\$\$[\s\S]+?\$\$|\$[^$]+?\$|\*\*[^*]+?\*\*|\n)/g;
 
 const subjectMeta = {
   biology: { name: 'Sinh học', color: 'sage', url: 'https://longcaotien.github.io/on_tap_sinh_hoc/' },
@@ -54,9 +67,22 @@ function tex(source, display = false, chem = false) {
     return source;
   }
 }
+function prewarmRichText(value) {
+  if (!value || typeof value !== 'string') return;
+  if (!value.includes('$') && !value.includes('{{')) return;
+  const parts = value.split(RICH_TOKEN_RE);
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith('{{')) tex(part.slice(2, -2), false, true);
+    else if (part.startsWith('$$')) tex(part.slice(2, -2), true);
+    else if (part.startsWith('$')) tex(part.slice(1, -1));
+    else if (part.startsWith('**')) prewarmRichText(part.slice(2, -2));
+  }
+}
+
 const RichText = memo(function RichText({ value = '', raw = false, className = '' }) {
   if (raw) return <div className={`question-rich-html ${className}`} dangerouslySetInnerHTML={{ __html: value }} />;
-  const parts = value.split(/(\{\{[^}]+?\}\}|\$\$[\s\S]+?\$\$|\$[^$]+?\$|\*\*[^*]+?\*\*|\n)/g);
+  const parts = value.split(RICH_TOKEN_RE);
   return <span className={className}>{parts.map((part, index) => {
     if (!part) return null;
     if (part === '\n') return <br key={index} />;
@@ -78,7 +104,8 @@ function renderFigureNode(figure, { compact = false, correct = false } = {}) {
     );
   }
   if (figure.kind === 'biology') {
-    return <div className={`study-figure bio-figure ${compact ? 'is-compact' : ''}`} dangerouslySetInnerHTML={{ __html: figure.html }} />;
+    const html = figure.html ? figure.html.replace(/<img(?![^>]*\bdecoding=)/gi, '<img decoding="async"') : '';
+    return <div className={`study-figure bio-figure ${compact ? 'is-compact' : ''}`} dangerouslySetInnerHTML={{ __html: html }} />;
   }
   if (figure.kind === 'chemistry') {
     return <ChemFigure id={figure.id} compact={compact} correct={correct} />;
@@ -178,7 +205,6 @@ function QuestionCard({
   itemResponse,
   meta,
   index,
-  total,
   direction,
   tfDraft,
   shortDraft,
@@ -193,7 +219,6 @@ function QuestionCard({
   onCheckShort,
   onRevealSample,
   onRateShort,
-  onGoTo,
 }) {
   const panelRef = useRef(null);
   const lastOutcomeRef = useRef(0);
@@ -472,6 +497,48 @@ function QuestionCard({
           </motion.div>
         )}
       </AnimatePresence>
+    </motion.article>
+  );
+}
+
+const QuestionNavBar = memo(function QuestionNavBar({
+  index,
+  total,
+  direction,
+  pendingAdvance,
+  advanceBarRef,
+  onGoTo,
+  onCancelAdvance,
+}) {
+  return (
+    <div className="question-nav-dock">
+      <AnimatePresence initial={false}>
+        {pendingAdvance && (
+          <motion.div
+            key={`adv-${pendingAdvance.seq}`}
+            className={`auto-advance-bar ${pendingAdvance.correct ? 'is-fast' : 'is-slow'}`}
+            variants={noticeBannerVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            role="status"
+          >
+            <div className="auto-advance-copy">
+              <span>
+                {pendingAdvance.correct
+                  ? 'Chính xác · tự chuyển nhanh sang câu tiếp…'
+                  : 'Chưa đúng · đọc giải thích, sắp chuyển chậm…'}
+              </span>
+              <button type="button" className="auto-advance-hold" onClick={onCancelAdvance}>
+                <Pause size={12} /> Giữ lại
+              </button>
+            </div>
+            <div className="auto-advance-track" aria-hidden="true">
+              <i ref={advanceBarRef} />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <div className="question-nav-controls">
         <button type="button" className="nav-prev" disabled={index === 0} onClick={() => onGoTo(index - 1)}>
@@ -484,9 +551,9 @@ function QuestionCard({
           Câu tiếp <ArrowRight size={15} />
         </button>
       </div>
-    </motion.article>
+    </div>
   );
-}
+});
 
 const QuestionRail = memo(function QuestionRail({
   ordered,
@@ -557,6 +624,17 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const [restartOpen, setRestartOpen] = useState(false);
   const [resetNotice, setResetNotice] = useState('');
   const [zoomFigure, setZoomFigure] = useState(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [autoAdvance, setAutoAdvance] = useState(() => {
+    try {
+      const saved = localStorage.getItem(AUTO_ADVANCE_KEY);
+      return saved === null ? true : saved === '1';
+    } catch {
+      return true;
+    }
+  });
+  const [pendingAdvance, setPendingAdvance] = useState(null);
+  const [navSeq, setNavSeq] = useState(0);
   const [progressPulse, setProgressPulse] = useState(0);
   const [latestOutcome, setLatestOutcome] = useState(null);
   const [answers, setAnswers] = useState({});
@@ -565,6 +643,8 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const [customOrder, setCustomOrder] = useState(null);
 
   const scopeRef = useRef(null);
+  const stageRef = useRef(null);
+  const advanceBarRef = useRef(null);
   const railGridRef = useRef(null);
   const shuffleIconRef = useRef(null);
   const resetIconRef = useRef(null);
@@ -572,9 +652,12 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const ansBarRef = useRef(null);
   const sheenRef = useRef(null);
   const outcomeSeqRef = useRef(0);
+  const advanceSeqRef = useRef(0);
   const indexRef = useRef(index);
   indexRef.current = index;
   const prevFilterSignatureRef = useRef(`${subject}:${kind}:${topic}`);
+  const canTap = useTapGuard(170);
+  const isOverlayOpen = Boolean(zoomFigure || reportOpen || restartOpen);
 
   const meta = subjectMeta[subject] || { name: 'Không có môn đang mở', color: 'gray', url: '#' };
   const subjectQuestions = useMemo(
@@ -629,7 +712,17 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
 
   usePracticeEntrance(scopeRef, availableSubjects.length > 0);
   useProgressBarMotion(posBarRef, ansBarRef, sheenRef, positionRatio, answeredRatio, progressPulse);
+  useQuestionScrollAnchor(stageRef, navSeq);
   useRailAutoScroll(railGridRef, index, `${filterSignature}:${shuffleKey}:${resetKey}`);
+  useIdleQuestionPrefetch(ordered, index, prewarmRichText);
+
+  const cancelAutoAdvance = useCallback(() => {
+    setPendingAdvance(null);
+  }, []);
+
+  useEffect(() => {
+    if (isOverlayOpen) setPendingAdvance(null);
+  }, [isOverlayOpen]);
 
   useEffect(() => {
     if (!resetNotice) return undefined;
@@ -644,6 +737,30 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     return () => { wave?.kill(); };
   }, [filterSignature]);
 
+  function toggleAutoAdvance() {
+    setAutoAdvance((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(AUTO_ADVANCE_KEY, next ? '1' : '0'); } catch {}
+      if (!next) setPendingAdvance(null);
+      return next;
+    });
+  }
+
+  function scheduleAutoAdvance(question, isCorrect, currentIndex) {
+    if (!autoAdvance || !question || isOverlayOpen || currentIndex >= ordered.length - 1) return;
+    const hasRichExplanation = Boolean(question.explanationFigure) || (typeof question.explanation === 'string' && question.explanation.length > 140);
+    const durationMs = isCorrect
+      ? AUTO_ADVANCE_FAST_MS
+      : (hasRichExplanation ? AUTO_ADVANCE_SLOW_LONG_MS : AUTO_ADVANCE_SLOW_MS);
+    setPendingAdvance({
+      id: question.id,
+      targetIndex: currentIndex + 1,
+      correct: isCorrect,
+      durationMs,
+      seq: ++advanceSeqRef.current,
+    });
+  }
+
   function recordOutcome(payload) {
     const seq = ++outcomeSeqRef.current;
     setLatestOutcome({ ...payload, seq });
@@ -653,6 +770,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
 
   function switchSubject(value) {
     if (!availableSubjects.includes(value) || value === subject) return;
+    setPendingAdvance(null);
     setDirection(0);
     setSubject(value);
     onSubjectChange?.(value);
@@ -661,63 +779,92 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     setCustomOrder(null);
     setShortDraft('');
     setProgressPulse((k) => k + 1);
+    setNavSeq((k) => k + 1);
   }
 
   function switchKind(nextKind) {
     if (nextKind === kind) return;
+    setPendingAdvance(null);
     setDirection(0);
     setKind(nextKind);
     setIndex(0);
     setCustomOrder(null);
     setShortDraft('');
     setProgressPulse((k) => k + 1);
+    setNavSeq((k) => k + 1);
   }
 
   function switchTopic(nextTopic) {
     if (nextTopic === topic) return;
+    setPendingAdvance(null);
     setDirection(0);
     setTopic(nextTopic);
     setIndex(0);
     setCustomOrder(null);
     setShortDraft('');
     setProgressPulse((k) => k + 1);
+    setNavSeq((k) => k + 1);
   }
 
   function setAnswer(id, value) { setAnswers((prev) => ({ ...prev, [id]: { ...prev[id], ...value } })); }
 
   const goToQuestion = useCallback((next) => {
     const clamped = Math.max(0, Math.min(next, ordered.length - 1));
+    setPendingAdvance(null);
     if (clamped === indexRef.current) return;
     setDirection(clamped > indexRef.current ? 1 : -1);
     setIndex(clamped);
     setShortDraft('');
     setProgressPulse((k) => k + 1);
+    setNavSeq((k) => k + 1);
   }, [ordered.length]);
 
+  useAutoAdvance({
+    pending: pendingAdvance,
+    barRef: advanceBarRef,
+    paused: isOverlayOpen,
+    onAdvance: goToQuestion,
+    onCancel: cancelAutoAdvance,
+  });
+
+  useHorizontalSwipe(stageRef, {
+    enabled: !isOverlayOpen && ordered.length > 1,
+    onPrev: () => goToQuestion(indexRef.current - 1),
+    onNext: () => goToQuestion(indexRef.current + 1),
+  });
+
   function chooseMcq(optionIndex) {
+    if (!item || itemResponse?.checked || !canTap()) return;
     const correct = optionIndex === item.answer;
     setAnswer(item.id, { checked: true, selected: optionIndex, correct });
     recordOutcome({ id: item.id, kind: 'mcq', selected: optionIndex, answer: item.answer, correct, railIndex: index });
+    scheduleAutoAdvance(item, correct, index);
   }
 
   function checkTf() {
+    if (!item || itemResponse?.checked || !canTap()) return;
     if (item.statements.some((_, i) => tfDraft[`${item.id}:${i}`] === undefined)) return;
     const results = item.statements.map((s, i) => tfDraft[`${item.id}:${i}`] === s.answer);
     const correct = results.every(Boolean);
     setAnswer(item.id, { checked: true, tf: { ...tfDraft }, correct });
     recordOutcome({ id: item.id, kind: 'truefalse', results, correct, railIndex: index });
+    scheduleAutoAdvance(item, correct, index);
   }
 
   function checkShort() {
+    if (!item || itemResponse?.checked || !canTap()) return;
     const val = Number(shortDraft);
     const correct = val === item.answer;
     setAnswer(item.id, { checked: true, selected: val, correct });
     recordOutcome({ id: item.id, kind: 'short-items', correct, railIndex: index });
+    scheduleAutoAdvance(item, correct, index);
   }
 
   function rateShort(understood) {
+    if (!item || !canTap()) return;
     setAnswer(item.id, { revealed: true, selfRated: true, checked: true, correct: understood });
     recordOutcome({ id: item.id, kind: 'short-rate', correct: understood, railIndex: index });
+    scheduleAutoAdvance(item, understood, index);
   }
 
   function performRestart(scope = 'filtered', { shuffleAfter = false } = {}) {
@@ -758,6 +905,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
       playResetWave(railGridRef.current, resetIconRef.current);
     }
 
+    setPendingAdvance(null);
     setDirection(0);
     setIndex(0);
     setShortDraft('');
@@ -765,6 +913,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     setRestartOpen(false);
     setResetKey((k) => k + 1);
     setProgressPulse((k) => k + 1);
+    setNavSeq((k) => k + 1);
     setResetNotice(
       shuffleAfter
         ? 'Đã làm lại và xáo trộn thứ tự — bắt đầu từ câu 1.'
@@ -790,16 +939,17 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
       const j = Math.floor(Math.random() * (i + 1));
       [reordered[i], reordered[j]] = [reordered[j], reordered[i]];
     }
+    setPendingAdvance(null);
     setDirection(0);
     setShuffleKey((k) => k + 1);
     setCustomOrder(reordered.map((q) => q.id));
     setIndex(0);
     setShortDraft('');
     setProgressPulse((k) => k + 1);
+    setNavSeq((k) => k + 1);
     playShuffleWave(railGridRef.current, shuffleIconRef.current);
   }
 
-  const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('Sai đáp án');
   const [reportDetails, setReportDetails] = useState('');
   const [reportError, setReportError] = useState('');
@@ -899,6 +1049,15 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
             <ChevronDown size={15} />
           </label>
           <div className="practice-actions">
+            <button
+              type="button"
+              className={`auto-advance-button ${autoAdvance ? 'is-on' : ''}`}
+              aria-pressed={autoAdvance}
+              onClick={toggleAutoAdvance}
+              title="Bật/tắt tự chuyển câu (trả lời đúng chuyển nhanh, sai chuyển chậm)"
+            >
+              <FastForward size={14} /> Tự chuyển: {autoAdvance ? 'Bật' : 'Tắt'}
+            </button>
             <button
               type="button"
               className="restart-button"
@@ -1011,14 +1170,13 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
               onGoTo={goToQuestion}
             />
 
-            <div className="question-stage">
+            <div className="question-stage" ref={stageRef}>
               <QuestionCard
                 key={cardKey}
                 item={item}
                 itemResponse={itemResponse}
                 meta={meta}
                 index={index}
-                total={ordered.length}
                 direction={direction}
                 tfDraft={tfDraft}
                 shortDraft={shortDraft}
@@ -1033,7 +1191,15 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
                 onCheckShort={checkShort}
                 onRevealSample={() => setAnswer(item.id, { revealed: true })}
                 onRateShort={rateShort}
+              />
+              <QuestionNavBar
+                index={index}
+                total={ordered.length}
+                direction={direction}
+                pendingAdvance={pendingAdvance}
+                advanceBarRef={advanceBarRef}
                 onGoTo={goToQuestion}
+                onCancelAdvance={cancelAutoAdvance}
               />
             </div>
           </div>
