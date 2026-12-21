@@ -1,11 +1,37 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, Flag, ListChecks, LockKeyhole, Shuffle, Sparkles, X } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import katex from 'katex';
 import 'katex/contrib/mhchem';
 import 'katex/dist/katex.min.css';
 import { Figure as ChemFigure } from './integrated/ChemFigures.tsx';
 import { PhysicsFigure } from './integrated/PhysicsFigures.tsx';
 import bank from './data/questionBank.json';
+import {
+  RollingValue,
+  backdropMotion,
+  checkPopSpring,
+  choicePillSpring,
+  drawerVariants,
+  modalCardMotion,
+  noticeBannerVariants,
+  playMcqOutcome,
+  playQuestionContentStagger,
+  playRailButtonPulse,
+  playRailRefreshWave,
+  playSelfRateFeedback,
+  playShortItemsOutcome,
+  playShuffleWave,
+  playTfOutcome,
+  questionCardVariants,
+  railActiveSpring,
+  selfRateVariants,
+  statementExplanationVariants,
+  typePillSpring,
+  usePracticeEntrance,
+  useProgressBarMotion,
+  useRailAutoScroll,
+} from './motion/practice.jsx';
 
 const subjectMeta = {
   biology: { name: 'Sinh học', color: 'sage', url: 'https://longcaotien.github.io/on_tap_sinh_hoc/' },
@@ -41,6 +67,321 @@ function QuestionFigure({ figure }) {
   return <PhysicsFigure visual={figure.id} />;
 }
 
+function QuestionCard({
+  item,
+  itemResponse,
+  meta,
+  index,
+  total,
+  direction,
+  tfDraft,
+  shortDraft,
+  isReported,
+  latestOutcome,
+  onOpenReport,
+  onChooseMcq,
+  onSelectTf,
+  onCheckTf,
+  onChangeShort,
+  onCheckShort,
+  onRevealSample,
+  onRateShort,
+  onGoTo,
+}) {
+  const panelRef = useRef(null);
+  const lastOutcomeRef = useRef(0);
+  const isFreshOutcome = latestOutcome?.id === item.id;
+  const freshTone = isFreshOutcome && itemResponse?.checked ? (itemResponse.correct ? 'is-fresh-right' : 'is-fresh-wrong') : '';
+
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || itemResponse?.checked) return undefined;
+    const tween = playQuestionContentStagger(el);
+    return () => { tween?.kill(); };
+    // Run only when this question card mounts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!latestOutcome || latestOutcome.id !== item.id || latestOutcome.seq === lastOutcomeRef.current) return undefined;
+    lastOutcomeRef.current = latestOutcome.seq;
+    const el = panelRef.current;
+    if (!el) return undefined;
+    if (latestOutcome.kind === 'mcq') return playMcqOutcome(el, latestOutcome.selected, latestOutcome.answer);
+    if (latestOutcome.kind === 'truefalse') return playTfOutcome(el, latestOutcome.results);
+    if (latestOutcome.kind === 'short-items') return playShortItemsOutcome(el, latestOutcome.correct);
+    if (latestOutcome.kind === 'short-rate') return playSelfRateFeedback(el, latestOutcome.correct);
+    return undefined;
+  }, [latestOutcome, item.id]);
+
+  const allTfChosen = item.type === 'truefalse' && !item.statements.some((_, i) => tfDraft[`${item.id}:${i}`] === undefined);
+
+  return (
+    <motion.article
+      ref={panelRef}
+      className={`question-panel ${freshTone}`}
+      custom={direction}
+      variants={questionCardVariants}
+      initial="enter"
+      animate="center"
+      exit="exit"
+    >
+      <div className="question-panel-top">
+        <div>
+          <span className={`question-kind-chip ${meta.color}`}>{typeNames[item.type]}</span>
+          <span className="question-topic-chip">{item.topic}</span>
+        </div>
+        <div className="question-panel-actions">
+          <button
+            className={`report-question-button ${isReported ? 'reported' : ''}`}
+            disabled={isReported}
+            onClick={onOpenReport}
+            title="Báo cáo câu hỏi sai hoặc có lỗi"
+          >
+            <Flag size={14} />{isReported ? 'Đã gửi' : 'Báo lỗi'}
+          </button>
+          <span className="question-number">{String(index + 1).padStart(2, '0')}</span>
+        </div>
+      </div>
+
+      <div className="question-prompt">
+        <span className="stem-number">Câu {item.number}.</span> <RichText value={item.prompt} raw={item.rawHtml} />
+      </div>
+
+      <QuestionFigure figure={item.figure} />
+
+      {item.type === 'mcq' && (
+        <div className="answer-options">
+          {item.options.map((option, i) => {
+            const selected = itemResponse?.selected === i;
+            const right = i === item.answer;
+            const revealed = Boolean(itemResponse?.checked);
+            const animateBadge = isFreshOutcome && revealed;
+            return (
+              <motion.button
+                key={i}
+                type="button"
+                whileTap={revealed ? undefined : { scale: 0.988 }}
+                className={`answer-option ${revealed && right ? 'right' : revealed && selected ? 'wrong' : ''} ${revealed && !selected && !right ? 'dim' : ''}`}
+                disabled={revealed}
+                onClick={() => onChooseMcq(i)}
+              >
+                <span className="option-letter">{letters[i]}</span>
+                <span className="option-copy">
+                  {typeof option === 'string' && option.startsWith('@')
+                    ? <QuestionFigure figure={{ kind: 'chemistry', id: option.slice(1) }} />
+                    : <RichText value={option} raw={item.rawHtml} />}
+                </span>
+                {revealed && right && (
+                  <motion.span
+                    className="option-state-icon is-right"
+                    initial={animateBadge ? { scale: 0, rotate: -26, opacity: 0 } : false}
+                    animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                    transition={checkPopSpring}
+                  >
+                    <Check size={17} />
+                  </motion.span>
+                )}
+                {revealed && selected && !right && (
+                  <motion.span
+                    className="option-state-icon is-wrong"
+                    initial={animateBadge ? { scale: 0, rotate: 24, opacity: 0 } : false}
+                    animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                    transition={checkPopSpring}
+                  >
+                    <X size={16} />
+                  </motion.span>
+                )}
+              </motion.button>
+            );
+          })}
+        </div>
+      )}
+
+      {item.type === 'truefalse' && (
+        <div className="statement-list">
+          {item.statements.map((statement, i) => {
+            const key = `${item.id}:${i}`;
+            const selected = tfDraft[key];
+            const revealed = Boolean(itemResponse?.checked);
+            const answer = itemResponse?.tf?.[key];
+            const isChoiceRight = revealed && answer === statement.answer;
+            return (
+              <div className={`statement-card ${selected !== undefined && !revealed ? 'has-draft' : ''} ${revealed ? (isChoiceRight ? 'right' : 'wrong') : ''}`} key={key}>
+                <div className="statement-title">
+                  <span className="statement-letter">{statement.label || String.fromCharCode(97 + i)}</span>
+                  <RichText value={statement.text} raw={item.rawHtml} />
+                </div>
+                <div className="tf-choices">
+                  <button type="button" disabled={revealed} className={selected === true ? 'chosen' : ''} onClick={() => onSelectTf(key, true)}>
+                    {selected === true && <motion.i layoutId={`tf-pill-${key}`} className="tf-choice-pill" transition={choicePillSpring} />}
+                    <span>Đúng</span>
+                  </button>
+                  <button type="button" disabled={revealed} className={selected === false ? 'chosen' : ''} onClick={() => onSelectTf(key, false)}>
+                    {selected === false && <motion.i layoutId={`tf-pill-${key}`} className="tf-choice-pill" transition={choicePillSpring} />}
+                    <span>Sai</span>
+                  </button>
+                </div>
+                <AnimatePresence initial={false}>
+                  {revealed && (
+                    <motion.div className="statement-explanation-shell" variants={statementExplanationVariants} initial="initial" animate="animate" exit="exit">
+                      <div className="statement-explanation">
+                        <b>Đáp án: {statement.answer ? 'Đúng' : 'Sai'}.</b> <RichText value={statement.explanation || ''} raw={item.rawHtml} />
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            );
+          })}
+          {!itemResponse?.checked && (
+            <motion.button
+              type="button"
+              className={`check-answer-button ${allTfChosen ? 'is-ready' : ''}`}
+              disabled={!allTfChosen}
+              whileTap={allTfChosen ? { scale: 0.96 } : undefined}
+              animate={allTfChosen ? { scale: [1, 1.03, 1] } : { scale: 1 }}
+              transition={{ duration: 0.28 }}
+              onClick={onCheckTf}
+            >
+              Kiểm tra câu trả lời <ArrowRight size={15} />
+            </motion.button>
+          )}
+        </div>
+      )}
+
+      {item.type === 'short' && item.items?.length > 0 && (
+        <div className="short-items">
+          <p className="short-instruction">Chọn số lượng nhận định đúng/sai theo yêu cầu trong đề.</p>
+          {item.items.map((entry, i) => (
+            <div key={i} className={`short-item ${itemResponse?.checked ? (entry.isTarget ? 'is-target' : 'not-target') : ''}`}>
+              <span>{i + 1}</span>
+              <RichText value={entry.text} raw={item.rawHtml} />
+              {itemResponse?.checked && <small>{entry.isTarget ? '✓ Tính vào đáp án' : 'Không tính'} · {entry.note}</small>}
+            </div>
+          ))}
+          <div className="short-entry">
+            <label>Số đáp án</label>
+            <input
+              type="number"
+              inputMode="numeric"
+              min="0"
+              max={item.maxChoices || 99}
+              value={itemResponse?.checked ? itemResponse.selected : shortDraft}
+              disabled={itemResponse?.checked}
+              onChange={(e) => onChangeShort(e.target.value)}
+              placeholder="Nhập số"
+            />
+            {!itemResponse?.checked && (
+              <motion.button
+                type="button"
+                className="check-answer-button"
+                disabled={shortDraft === ''}
+                whileTap={shortDraft !== '' ? { scale: 0.96 } : undefined}
+                onClick={onCheckShort}
+              >
+                Kiểm tra <ArrowRight size={15} />
+              </motion.button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {item.type === 'short' && !item.items?.length && (
+        <div className="sample-answer">
+          <p>Hãy tự trả lời trước, sau đó mở đáp án tham khảo.</p>
+          <AnimatePresence mode="wait" initial={false}>
+            {itemResponse?.revealed ? (
+              <motion.div
+                key="sample-text"
+                className="sample-answer-shell"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto', transition: { height: { duration: 0.3, ease: [0.22, 1, 0.36, 1] }, opacity: { duration: 0.24, delay: 0.05 } } }}
+                exit={{ opacity: 0, height: 0, transition: { duration: 0.16 } }}
+              >
+                <div className="sample-answer-text">
+                  <b>Đáp án tham khảo</b>
+                  <RichText value={item.sampleAnswer || ''} raw={item.rawHtml} />
+                </div>
+              </motion.div>
+            ) : (
+              <motion.button
+                key="sample-btn"
+                type="button"
+                className="check-answer-button"
+                whileTap={{ scale: 0.96 }}
+                exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.14 } }}
+                onClick={onRevealSample}
+              >
+                Xem đáp án <ArrowRight size={15} />
+              </motion.button>
+            )}
+          </AnimatePresence>
+        </div>
+      )}
+
+      <AnimatePresence initial={false}>
+        {itemResponse?.checked && (
+          <motion.div
+            key={`feedback-${item.id}`}
+            className="answer-feedback-shell"
+            variants={drawerVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            <div className={`answer-feedback ${itemResponse.correct ? 'success' : 'miss'}`}>
+              <div className="answer-feedback-head">
+                <strong>
+                  {item.type === 'short' && !item.items?.length
+                    ? (itemResponse.correct ? 'Mình đã nắm được.' : 'Đánh dấu để ôn lại nhé.')
+                    : (itemResponse.correct ? 'Chính xác rồi!' : 'Cùng xem lại nhé.')}
+                </strong>
+                {itemResponse.correct && (
+                  <motion.span
+                    className="feedback-spark-mark"
+                    aria-hidden="true"
+                    initial={isFreshOutcome ? { scale: 0, rotate: -45 } : false}
+                    animate={{ scale: 1, rotate: 0 }}
+                    transition={checkPopSpring}
+                  >
+                    ✳
+                  </motion.span>
+                )}
+              </div>
+              {item.type === 'short' && item.items?.length > 0 && <span>Đáp án: {item.answer}</span>}
+              {item.explanation && <div><b>Giải thích</b><RichText value={item.explanation} raw={item.rawHtml} /></div>}
+              {item.explanationFigure && <QuestionFigure figure={item.explanationFigure} />}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence initial={false}>
+        {item.type === 'short' && !item.items?.length && itemResponse?.revealed && !itemResponse?.selfRated && (
+          <motion.div key={`rate-${item.id}`} className="self-rate" variants={selfRateVariants} initial="initial" animate="animate" exit="exit">
+            <span>Bạn đã nắm được ý chính chưa?</span>
+            <motion.button type="button" whileTap={{ scale: 0.94 }} onClick={() => onRateShort(true)}>Đã hiểu</motion.button>
+            <motion.button type="button" whileTap={{ scale: 0.94 }} onClick={() => onRateShort(false)}>Cần ôn lại</motion.button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="question-nav-controls">
+        <motion.button type="button" className="nav-prev" disabled={index === 0} whileTap={index === 0 ? undefined : { scale: 0.96 }} onClick={() => onGoTo(index - 1)}>
+          <ArrowLeft size={15} /> Câu trước
+        </motion.button>
+        <span className="nav-counter">
+          <RollingValue value={index + 1} direction={direction || 1} /> / {total}
+        </span>
+        <motion.button type="button" className="nav-next" disabled={index >= total - 1} whileTap={index >= total - 1 ? undefined : { scale: 0.96 }} onClick={() => onGoTo(index + 1)}>
+          Câu tiếp <ArrowRight size={15} />
+        </motion.button>
+      </div>
+    </motion.article>
+  );
+}
+
 export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'chemistry'], questionOverrides = [], lessonQuestions = [], onReportQuestion, reportReady = true, reportViaEmail = false, reporterEmail = '', updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
   const availableSubjects = useMemo(() => [...new Set(allowedSubjects.filter((id) => Object.hasOwn(subjectMeta, id)))], [allowedSubjects]);
   const allQuestions = useMemo(() => {
@@ -52,100 +393,411 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     }
     return [...merged.values()];
   }, [questionOverrides, lessonQuestions]);
+
   const [subject, setSubject] = useState(() => availableSubjects.includes(initialSubject) ? initialSubject : availableSubjects[0] || '');
   const [kind, setKind] = useState(initialType);
   const [topic, setTopic] = useState('all');
   const [index, setIndex] = useState(0);
+  const [direction, setDirection] = useState(0);
+  const [shuffleKey, setShuffleKey] = useState(0);
+  const [progressPulse, setProgressPulse] = useState(0);
+  const [latestOutcome, setLatestOutcome] = useState(null);
   const [answers, setAnswers] = useState({});
   const [tfDraft, setTfDraft] = useState({});
   const [shortDraft, setShortDraft] = useState('');
+  const [customOrder, setCustomOrder] = useState(null);
+
+  const scopeRef = useRef(null);
+  const railGridRef = useRef(null);
+  const shuffleIconRef = useRef(null);
+  const posBarRef = useRef(null);
+  const ansBarRef = useRef(null);
+  const sheenRef = useRef(null);
+  const outcomeSeqRef = useRef(0);
+  const prevFilterSignatureRef = useRef(`${subject}:${kind}:${topic}`);
+
   const meta = subjectMeta[subject] || { name: 'Không có môn đang mở', color: 'gray', url: '#' };
-  const subjectQuestions = availableSubjects.includes(subject) ? allQuestions.filter(q => q.subject === subject) : [];
-  const topicNames = [...new Set(subjectQuestions.map(q => q.topic))];
-  const filtered = useMemo(() => subjectQuestions.filter(q => (kind === 'all' || q.type === kind) && (topic === 'all' || q.topic === topic)), [subject, kind, topic]);
-  const answered = filtered.filter(q => answers[q.id]?.checked || answers[q.id]?.selfRated).length;
-  const countByType = Object.fromEntries(['mcq','truefalse','short'].map(t => [t,subjectQuestions.filter(q=>q.type===t).length]));
+  const subjectQuestions = availableSubjects.includes(subject) ? allQuestions.filter((q) => q.subject === subject) : [];
+  const topicNames = [...new Set(subjectQuestions.map((q) => q.topic))];
+  const filtered = useMemo(() => subjectQuestions.filter((q) => (kind === 'all' || q.type === kind) && (topic === 'all' || q.topic === topic)), [subject, kind, topic]);
+  const answered = filtered.filter((q) => answers[q.id]?.checked || answers[q.id]?.selfRated).length;
+  const countByType = Object.fromEntries(['mcq', 'truefalse', 'short'].map((t) => [t, subjectQuestions.filter((q) => q.type === t).length]));
+
+  const ordered = customOrder ? customOrder.map((id) => filtered.find((q) => q.id === id)).filter(Boolean) : filtered;
+  const item = ordered[index];
+  const itemResponse = item ? answers[item.id] : null;
+  const filterSignature = `${subject}:${kind}:${topic}`;
+  const positionRatio = filtered.length ? (index + 1) / filtered.length : 0;
+  const answeredRatio = filtered.length ? answered / filtered.length : 0;
+
+  usePracticeEntrance(scopeRef, availableSubjects.length > 0);
+  useProgressBarMotion(posBarRef, ansBarRef, sheenRef, positionRatio, answeredRatio, progressPulse);
+  useRailAutoScroll(railGridRef, index, `${filterSignature}:${shuffleKey}`);
+
+  useEffect(() => {
+    if (prevFilterSignatureRef.current === filterSignature) return undefined;
+    prevFilterSignatureRef.current = filterSignature;
+    const wave = playRailRefreshWave(railGridRef.current);
+    return () => { wave?.kill(); };
+  }, [filterSignature]);
+
+  function recordOutcome(payload) {
+    const seq = ++outcomeSeqRef.current;
+    setLatestOutcome({ ...payload, seq });
+    setProgressPulse((k) => k + 1);
+    playRailButtonPulse(railGridRef.current, payload.railIndex, payload.correct);
+  }
 
   function switchSubject(value) {
-    if (!availableSubjects.includes(value)) return;
-    setSubject(value); onSubjectChange?.(value); setTopic('all'); setIndex(0); setCustomOrder(null); setShortDraft('');
+    if (!availableSubjects.includes(value) || value === subject) return;
+    setDirection(0);
+    setSubject(value);
+    onSubjectChange?.(value);
+    setTopic('all');
+    setIndex(0);
+    setCustomOrder(null);
+    setShortDraft('');
+    setProgressPulse((k) => k + 1);
   }
-  function setAnswer(id, value) { setAnswers(prev => ({ ...prev, [id]: { ...prev[id], ...value } })); }
-  function goToQuestion(next) { setIndex(Math.max(0, Math.min(next, filtered.length - 1))); setShortDraft(''); }
-  function chooseMcq(optionIndex) { setAnswer(item.id, { checked:true, selected:optionIndex, correct:optionIndex===item.answer }); }
-  function checkTf() { if (item.statements.some((_,i)=>tfDraft[`${item.id}:${i}`]===undefined)) return; const correct=item.statements.every((s,i)=>tfDraft[`${item.id}:${i}`]===s.answer); setAnswer(item.id,{checked:true,tf:{...tfDraft},correct}); }
-  function checkShort() { const val=Number(shortDraft); setAnswer(item.id,{checked:true,selected:val,correct:val===item.answer}); }
-  function rateShort(understood) { setAnswer(item.id,{revealed:true,selfRated:true,checked:true,correct:understood}); }
+
+  function switchKind(nextKind) {
+    if (nextKind === kind) return;
+    setDirection(0);
+    setKind(nextKind);
+    setIndex(0);
+    setCustomOrder(null);
+    setShortDraft('');
+    setProgressPulse((k) => k + 1);
+  }
+
+  function switchTopic(nextTopic) {
+    if (nextTopic === topic) return;
+    setDirection(0);
+    setTopic(nextTopic);
+    setIndex(0);
+    setCustomOrder(null);
+    setShortDraft('');
+    setProgressPulse((k) => k + 1);
+  }
+
+  function setAnswer(id, value) { setAnswers((prev) => ({ ...prev, [id]: { ...prev[id], ...value } })); }
+
+  function goToQuestion(next) {
+    const clamped = Math.max(0, Math.min(next, ordered.length - 1));
+    if (clamped === index) return;
+    setDirection(clamped > index ? 1 : -1);
+    setIndex(clamped);
+    setShortDraft('');
+    setProgressPulse((k) => k + 1);
+  }
+
+  function chooseMcq(optionIndex) {
+    const correct = optionIndex === item.answer;
+    setAnswer(item.id, { checked: true, selected: optionIndex, correct });
+    recordOutcome({ id: item.id, kind: 'mcq', selected: optionIndex, answer: item.answer, correct, railIndex: index });
+  }
+
+  function checkTf() {
+    if (item.statements.some((_, i) => tfDraft[`${item.id}:${i}`] === undefined)) return;
+    const results = item.statements.map((s, i) => tfDraft[`${item.id}:${i}`] === s.answer);
+    const correct = results.every(Boolean);
+    setAnswer(item.id, { checked: true, tf: { ...tfDraft }, correct });
+    recordOutcome({ id: item.id, kind: 'truefalse', results, correct, railIndex: index });
+  }
+
+  function checkShort() {
+    const val = Number(shortDraft);
+    const correct = val === item.answer;
+    setAnswer(item.id, { checked: true, selected: val, correct });
+    recordOutcome({ id: item.id, kind: 'short-items', correct, railIndex: index });
+  }
+
+  function rateShort(understood) {
+    setAnswer(item.id, { revealed: true, selfRated: true, checked: true, correct: understood });
+    recordOutcome({ id: item.id, kind: 'short-rate', correct: understood, railIndex: index });
+  }
+
   function randomize() {
     // stable seeded order stored on this session; a refresh returns to the source order
-    const reordered=[...filtered]; for(let i=reordered.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[reordered[i],reordered[j]]=[reordered[j],reordered[i]];}
-    setCustomOrder(reordered.map(q=>q.id)); setIndex(0);
+    const reordered = [...filtered];
+    for (let i = reordered.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [reordered[i], reordered[j]] = [reordered[j], reordered[i]];
+    }
+    setDirection(0);
+    setShuffleKey((k) => k + 1);
+    setCustomOrder(reordered.map((q) => q.id));
+    setIndex(0);
+    setShortDraft('');
+    setProgressPulse((k) => k + 1);
+    playShuffleWave(railGridRef.current, shuffleIconRef.current);
   }
-  const [customOrder,setCustomOrder]=useState(null);
-  const [reportOpen,setReportOpen]=useState(false);
-  const [reportReason,setReportReason]=useState('Sai đáp án');
-  const [reportDetails,setReportDetails]=useState('');
-  const [reportError,setReportError]=useState('');
-  const [reportSaving,setReportSaving]=useState(false);
-  const [reportCooldownUntil,setReportCooldownUntil]=useState(0);
-  const [reportCooldownLeft,setReportCooldownLeft]=useState(0);
-  const [reportedIds,setReportedIds]=useState(()=>{try{const value=JSON.parse(localStorage.getItem('ontap-hub-reported-questions-v1')||'{}');return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}});
-  useEffect(()=>{
-    if(!reportCooldownUntil)return;
-    const tick=()=>{const left=Math.max(0,Math.ceil((reportCooldownUntil-Date.now())/1000));setReportCooldownLeft(left);if(!left)setReportCooldownUntil(0)};
-    tick();const timer=setInterval(tick,1000);return()=>clearInterval(timer);
-  },[reportCooldownUntil]);
-  async function submitReport(){
-    if(!item||!onReportQuestion||!reportReady||reportCooldownLeft>0)return;
-    setReportSaving(true);setReportError('');
-    try{
-      await onReportQuestion(item,reportReason,reportDetails);
-      setReportedIds(current=>{const next={...current,[item.id]:true};try{localStorage.setItem('ontap-hub-reported-questions-v1',JSON.stringify(next))}catch{}return next});
-      setReportOpen(false);setReportDetails('');
-    }catch(error){const message=error.message||'Chưa gửi được báo cáo.';setReportError(message);if(/quota|resource-exhausted|chưa phản hồi xác nhận|thời gian chờ/i.test(message))setReportCooldownUntil(Date.now()+60_000)}
-    finally{setReportSaving(false)}
+
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('Sai đáp án');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportError, setReportError] = useState('');
+  const [reportSaving, setReportSaving] = useState(false);
+  const [reportCooldownUntil, setReportCooldownUntil] = useState(0);
+  const [reportCooldownLeft, setReportCooldownLeft] = useState(0);
+  const [reportedIds, setReportedIds] = useState(() => { try { const value = JSON.parse(localStorage.getItem('ontap-hub-reported-questions-v1') || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; } });
+
+  useEffect(() => {
+    if (!reportCooldownUntil) return;
+    const tick = () => { const left = Math.max(0, Math.ceil((reportCooldownUntil - Date.now()) / 1000)); setReportCooldownLeft(left); if (!left) setReportCooldownUntil(0); };
+    tick(); const timer = setInterval(tick, 1000); return () => clearInterval(timer);
+  }, [reportCooldownUntil]);
+
+  async function submitReport() {
+    if (!item || !onReportQuestion || !reportReady || reportCooldownLeft > 0) return;
+    setReportSaving(true); setReportError('');
+    try {
+      await onReportQuestion(item, reportReason, reportDetails);
+      setReportedIds((current) => { const next = { ...current, [item.id]: true }; try { localStorage.setItem('ontap-hub-reported-questions-v1', JSON.stringify(next)); } catch {} return next; });
+      setReportOpen(false); setReportDetails('');
+    } catch (error) {
+      const message = error.message || 'Chưa gửi được báo cáo.';
+      setReportError(message);
+      if (/quota|resource-exhausted|chưa phản hồi xác nhận|thời gian chờ/i.test(message)) setReportCooldownUntil(Date.now() + 60_000);
+    } finally { setReportSaving(false); }
   }
+
   useEffect(() => {
     if (availableSubjects.includes(subject)) return;
     const next = availableSubjects[0] || '';
+    setDirection(0);
     setSubject(next);
     setTopic('all');
     setIndex(0);
     setCustomOrder(null);
     if (next) onSubjectChange?.(next);
   }, [availableSubjects, subject, onSubjectChange]);
-  const ordered = customOrder ? customOrder.map(id=>filtered.find(q=>q.id===id)).filter(Boolean) : filtered;
-  const item = ordered[index];
-  const itemResponse = item ? answers[item.id] : null;
 
-  return <section className="practice-page">
-    <div className="practice-topline"><button className="back-to-home" onClick={onExit}><ArrowLeft size={15}/> Về tổng quan</button><span className="eyebrow">KHO CÂU HỎI TÍCH HỢP · {allQuestions.length} CÂU</span></div>
-    {updateVersion && <div className="practice-update-notice" role="status"><span className="practice-update-dot"/><div><b>Có bản cập nhật đang chờ</b><p>Hãy tiếp tục làm bài. Khi đã làm xong, chọn nút bên cạnh để tải nội dung mới; nếu bạn rời bài, trang sẽ tự cập nhật.</p></div><button onClick={()=>onApplyUpdate?.(updateVersion)}>Làm xong · cập nhật <ArrowRight size={14}/></button></div>}
-    <div className="practice-heading"><div><span className="eyebrow section-eyebrow">ÔN TẬP TRONG MỘT KHÔNG GIAN</span><h1>Luyện tập<span className="period">.</span></h1><p>Toàn bộ câu hỏi và lời giải từ ba môn học đã được gom tại đây.</p></div><a className="source-link" href={meta.url} target="_blank" rel="noreferrer">Trang nguồn <ExternalLink size={14}/></a></div>
-    {availableSubjects.length === 0 ? <div className="practice-locked"><span><LockKeyhole size={24}/></span><h2>Kho câu hỏi đang khóa</h2><p>Hiện chưa có môn học nào được mở. Quay lại sau hoặc liên hệ quản trị viên.</p><button className="check-answer-button" onClick={onExit}><ArrowLeft size={15}/> Về tổng quan</button></div> : <>
-    <div className="practice-controls"><label className="practice-select"><span>MÔN HỌC</span><select value={subject} onChange={e=>switchSubject(e.target.value)}><option value="biology" disabled={!availableSubjects.includes('biology')}>Sinh học 11 · {availableSubjects.includes('biology') ? '136 câu' : 'Đang khóa'}</option><option value="physics" disabled={!availableSubjects.includes('physics')}>Vật lý 11 · {availableSubjects.includes('physics') ? '40 câu' : 'Đang khóa'}</option><option value="chemistry" disabled={!availableSubjects.includes('chemistry')}>Hóa học 11 · {availableSubjects.includes('chemistry') ? '90 câu' : 'Đang khóa'}</option></select><ChevronDown size={15}/></label><label className="practice-select topic-select"><span>CHUYÊN ĐỀ</span><select value={topic} onChange={e=>{setTopic(e.target.value);setIndex(0);setCustomOrder(null)}}><option value="all">Tất cả chuyên đề</option>{topicNames.map(t=><option key={t} value={t}>{t}</option>)}</select><ChevronDown size={15}/></label><button className="shuffle-button" onClick={randomize}><Shuffle size={15}/> Xáo trộn</button></div>
-    <div className="practice-types">{['all','mcq','truefalse','short'].map(t=><button key={t} className={kind===t?'active':''} onClick={()=>{setKind(t);setIndex(0);setCustomOrder(null)}}>{typeNames[t]}<span>{t==='all'?subjectQuestions.length:countByType[t]}</span></button>)}</div>
-    <div className="practice-progress"><div><span>{meta.name} · {kind==='all'?'Hỗn hợp':typeNames[kind]}</span><b>{filtered.length ? `Câu ${index+1} / ${filtered.length}` : '0 câu'}</b></div><div className="progress-track"><i style={{width:`${filtered.length?((index+1)/filtered.length)*100:0}%`}}/></div></div>
-    {!item ? <div className="practice-empty"><ListChecks size={27}/><h3>Không tìm thấy câu hỏi</h3><p>Đổi môn học, loại câu hỏi hoặc chuyên đề để tiếp tục.</p></div> : <div className="practice-workspace">
-      <aside className="question-rail"><div className="rail-head"><span>DANH SÁCH CÂU</span><small>{answered}/{filtered.length} đã làm</small></div><div className="question-index-grid">{ordered.map((q,i)=><button key={q.id} className={`${i===index?'current':''} ${answers[q.id]?.checked||answers[q.id]?.selfRated?(answers[q.id].correct?'correct':'incorrect'):''}`} onClick={()=>goToQuestion(i)}>{i+1}</button>)}</div><div className="rail-key"><span><i className="key-current"/>Đang làm</span><span><i className="key-right"/>Đúng</span><span><i className="key-wrong"/>Sai</span></div><div className="rail-count"><Sparkles size={15}/><span><b>{subjectQuestions.length}</b> câu trong {meta.name}</span></div></aside>
-      <article className="question-panel" key={item.id}>
-        <div className="question-panel-top"><div><span className={`question-kind-chip ${meta.color}`}>{typeNames[item.type]}</span><span className="question-topic-chip">{item.topic}</span></div><div className="question-panel-actions"><button className={`report-question-button ${reportedIds[item.id]?'reported':''}`} disabled={Boolean(reportedIds[item.id])} onClick={()=>{setReportError('');setReportReason('Sai đáp án');setReportOpen(true)}} title="Báo cáo câu hỏi sai hoặc có lỗi"><Flag size={14}/>{reportedIds[item.id]?'Đã gửi':'Báo lỗi'}</button><span className="question-number">{String(index+1).padStart(2,'0')}</span></div></div>
-        <div className="question-prompt"><span className="stem-number">Câu {item.number}.</span> <RichText value={item.prompt} raw={item.rawHtml}/></div>
-        <QuestionFigure figure={item.figure}/>
-        {item.type==='mcq' && <div className="answer-options">{item.options.map((option,i)=>{
-          const selected=itemResponse?.selected===i, right=i===item.answer, revealed=itemResponse?.checked;
-          return <button key={i} className={`answer-option ${revealed&&right?'right':revealed&&selected?'wrong':''} ${revealed&&!selected&&!right?'dim':''}`} disabled={revealed} onClick={()=>chooseMcq(i)}><span className="option-letter">{letters[i]}</span><span className="option-copy">{typeof option==='string'&&option.startsWith('@')?<QuestionFigure figure={{kind:'chemistry',id:option.slice(1)}}/>:<RichText value={option} raw={item.rawHtml}/>}</span>{revealed&&right&&<Check size={17}/>}</button>;
-        })}</div>}
-        {item.type==='truefalse' && <div className="statement-list">{item.statements.map((statement,i)=>{const key=`${item.id}:${i}`,selected=tfDraft[key],revealed=itemResponse?.checked,answer=itemResponse?.tf?.[key];return <div className={`statement-card ${revealed?(answer===statement.answer?'right':'wrong'):''}`} key={key}><div className="statement-title"><span className="statement-letter">{statement.label||String.fromCharCode(97+i)}</span><RichText value={statement.text} raw={item.rawHtml}/></div><div className="tf-choices"><button disabled={revealed} className={selected===true?'chosen':''} onClick={()=>setTfDraft(prev=>({...prev,[key]:true}))}>Đúng</button><button disabled={revealed} className={selected===false?'chosen':''} onClick={()=>setTfDraft(prev=>({...prev,[key]:false}))}>Sai</button></div>{revealed&&<div className="statement-explanation"><b>Đáp án: {statement.answer?'Đúng':'Sai'}.</b> <RichText value={statement.explanation||''} raw={item.rawHtml}/></div>}</div>})}{!itemResponse?.checked&&<button className="check-answer-button" disabled={item.statements.some((_,i)=>tfDraft[`${item.id}:${i}`]===undefined)} onClick={checkTf}>Kiểm tra câu trả lời <ArrowRight size={15}/></button>}</div>}
-        {item.type==='short' && item.items?.length>0 && <div className="short-items"><p className="short-instruction">Chọn số lượng nhận định đúng/sai theo yêu cầu trong đề.</p>{item.items.map((entry,i)=><div key={i} className={`short-item ${itemResponse?.checked?(entry.isTarget?'is-target':'not-target'):''}`}><span>{i+1}</span><RichText value={entry.text} raw={item.rawHtml}/>{itemResponse?.checked&&<small>{entry.isTarget?'✓ Tính vào đáp án':'Không tính'} · {entry.note}</small>}</div>)}<div className="short-entry"><label>Số đáp án</label><input type="number" inputMode="numeric" min="0" max={item.maxChoices||99} value={itemResponse?.checked?itemResponse.selected:shortDraft} disabled={itemResponse?.checked} onChange={e=>setShortDraft(e.target.value)} placeholder="Nhập số"/>{!itemResponse?.checked&&<button className="check-answer-button" disabled={shortDraft==='' } onClick={checkShort}>Kiểm tra <ArrowRight size={15}/></button>}</div></div>}
-        {item.type==='short'&&!item.items?.length && <div className="sample-answer"><p>Hãy tự trả lời trước, sau đó mở đáp án tham khảo.</p>{itemResponse?.revealed?<div className="sample-answer-text"><b>Đáp án tham khảo</b><RichText value={item.sampleAnswer||''} raw={item.rawHtml}/></div>:<button className="check-answer-button" onClick={()=>setAnswer(item.id,{revealed:true})}>Xem đáp án <ArrowRight size={15}/></button>}</div>}
-        {itemResponse?.checked&&<div className={`answer-feedback ${itemResponse.correct?'success':'miss'}`}><strong>{item.type==='short'&&!item.items?.length?(itemResponse.correct?'Mình đã nắm được.':'Đánh dấu để ôn lại nhé.'):(itemResponse.correct?'Chính xác rồi!':'Cùng xem lại nhé.')}</strong>{item.type==='short'&&item.items?.length>0&&<span>Đáp án: {item.answer}</span>}{item.explanation&&<div><b>Giải thích</b><RichText value={item.explanation} raw={item.rawHtml}/></div>}{item.explanationFigure&&<QuestionFigure figure={item.explanationFigure}/>}</div>}
-        {item.type==='short'&&!item.items?.length&&itemResponse?.revealed&&!itemResponse?.selfRated&&<div className="self-rate"><span>Bạn đã nắm được ý chính chưa?</span><button onClick={()=>rateShort(true)}>Đã hiểu</button><button onClick={()=>rateShort(false)}>Cần ôn lại</button></div>}
-        <div className="question-nav-controls"><button disabled={index===0} onClick={()=>goToQuestion(index-1)}><ArrowLeft size={15}/> Câu trước</button><span>{index+1} / {filtered.length}</span><button disabled={index>=filtered.length-1} onClick={()=>goToQuestion(index+1)}>Câu tiếp <ArrowRight size={15}/></button></div>
-      </article>
-    </div>}
-    {reportOpen && item && <div className="modal-backdrop" onMouseDown={(event)=>event.target===event.currentTarget&&!reportSaving&&setReportOpen(false)}><form className="report-question-modal modal-card" onSubmit={(event)=>{event.preventDefault();submitReport()}}><div className="modal-heading"><div><span className="eyebrow">GÓP Ý ĐỂ CÂU HỎI CHÍNH XÁC HƠN</span><h2>Báo cáo câu hỏi</h2></div><button type="button" className="modal-close" aria-label="Đóng" disabled={reportSaving} onClick={()=>setReportOpen(false)}><X size={19}/></button></div><div className="report-question-context"><b>{meta.name} · {item.topic}</b><p>{String(item.prompt||'').replace(/<[^>]*>/g,' ').slice(0,240)}</p></div><label>Vấn đề<select value={reportReason} onChange={event=>setReportReason(event.target.value)}><option>Sai đáp án</option><option>Giải thích chưa đúng</option><option>Câu hỏi bị lỗi hoặc khó hiểu</option><option>Thiếu hình hoặc dữ kiện</option><option>Khác</option></select></label>{reporterEmail ? <div className="report-account-email"><span>Email phản hồi từ tài khoản đang đăng nhập</span><b>{reporterEmail}</b></div> : <div className="report-account-email guest"><span>Bạn đang dùng với tư cách khách</span><b>Báo cáo sẽ không kèm email liên hệ. Đăng nhập để admin có thể phản hồi.</b></div>}<label>Mô tả thêm<textarea rows="3" maxLength="1200" value={reportDetails} onChange={event=>setReportDetails(event.target.value)} placeholder="Cho quản trị viên biết chi tiết để kiểm tra…" /></label>{!reportReady&&<div className="auth-error"><Filter size={15}/><span>Chưa cấu hình dịch vụ gửi báo cáo. Cần bật EmailJS hoặc Firebase Database; nội dung chưa được gửi.</span></div>}{reportError&&<div className="auth-error">{reportError}</div>}<div className="form-actions"><button type="button" className="cancel-button" disabled={reportSaving} onClick={()=>setReportOpen(false)}>Hủy</button><button type="submit" className="primary-button" disabled={reportSaving||!reportReady||reportCooldownLeft>0}><Flag size={15}/>{reportSaving?'Đang gửi…':reportCooldownLeft>0?`Chờ ${reportCooldownLeft}s`:reportReady?(reportViaEmail?'Gửi email cho admin':'Gửi báo cáo'):'Chưa kết nối'}</button></div><small className="report-privacy-note">{reporterEmail?'Email tài khoản chỉ được gửi kèm báo cáo cho admin để phản hồi.':'Báo cáo gửi ẩn danh vì bạn chưa đăng nhập.'} Vui lòng không ghi thông tin cá nhân khác trong mô tả.</small></form></div>}
-    <div className="practice-origin"><Filter size={14}/> Câu hỏi, đáp án và lời giải được đồng bộ khi máy chủ được cấu hình; tiến độ luyện tập lưu trên thiết bị này.</div>
-    </>}
-  </section>;
+  const cardKey = item ? `${shuffleKey}-${item.id}` : 'empty';
+
+  return (
+    <section className="practice-page" ref={scopeRef}>
+      <div className="practice-topline">
+        <button className="back-to-home" onClick={onExit}><ArrowLeft size={15} /> Về tổng quan</button>
+        <span className="eyebrow">KHO CÂU HỎI TÍCH HỢP · {allQuestions.length} CÂU</span>
+      </div>
+
+      <AnimatePresence initial={false}>
+        {updateVersion && (
+          <motion.div className="practice-update-notice-shell" variants={noticeBannerVariants} initial="initial" animate="animate" exit="exit">
+            <div className="practice-update-notice" role="status">
+              <span className="practice-update-dot" />
+              <div>
+                <b>Có bản cập nhật đang chờ</b>
+                <p>Hãy tiếp tục làm bài. Khi đã làm xong, chọn nút bên cạnh để tải nội dung mới; nếu bạn rời bài, trang sẽ tự cập nhật.</p>
+              </div>
+              <button onClick={() => onApplyUpdate?.(updateVersion)}>Làm xong · cập nhật <ArrowRight size={14} /></button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="practice-heading">
+        <div>
+          <span className="eyebrow section-eyebrow">ÔN TẬP TRONG MỘT KHÔNG GIAN</span>
+          <h1>Luyện tập<span className="period">.</span></h1>
+          <p>Toàn bộ câu hỏi và lời giải từ ba môn học đã được gom tại đây.</p>
+        </div>
+        <a className="source-link" href={meta.url} target="_blank" rel="noreferrer">Trang nguồn <ExternalLink size={14} /></a>
+      </div>
+
+      {availableSubjects.length === 0 ? (
+        <div className="practice-locked">
+          <span><LockKeyhole size={24} /></span>
+          <h2>Kho câu hỏi đang khóa</h2>
+          <p>Hiện chưa có môn học nào được mở. Quay lại sau hoặc liên hệ quản trị viên.</p>
+          <button className="check-answer-button" onClick={onExit}><ArrowLeft size={15} /> Về tổng quan</button>
+        </div>
+      ) : <>
+        <div className="practice-controls">
+          <label className="practice-select">
+            <span>MÔN HỌC</span>
+            <select value={subject} onChange={(e) => switchSubject(e.target.value)}>
+              <option value="biology" disabled={!availableSubjects.includes('biology')}>Sinh học 11 · {availableSubjects.includes('biology') ? '136 câu' : 'Đang khóa'}</option>
+              <option value="physics" disabled={!availableSubjects.includes('physics')}>Vật lý 11 · {availableSubjects.includes('physics') ? '40 câu' : 'Đang khóa'}</option>
+              <option value="chemistry" disabled={!availableSubjects.includes('chemistry')}>Hóa học 11 · {availableSubjects.includes('chemistry') ? '90 câu' : 'Đang khóa'}</option>
+            </select>
+            <ChevronDown size={15} />
+          </label>
+          <label className="practice-select topic-select">
+            <span>CHUYÊN ĐỀ</span>
+            <select value={topic} onChange={(e) => switchTopic(e.target.value)}>
+              <option value="all">Tất cả chuyên đề</option>
+              {topicNames.map((t) => <option key={t} value={t}>{t}</option>)}
+            </select>
+            <ChevronDown size={15} />
+          </label>
+          <motion.button type="button" className="shuffle-button" whileTap={{ scale: 0.95 }} onClick={randomize}>
+            <span className="shuffle-icon-wrap" ref={shuffleIconRef}><Shuffle size={15} /></span> Xáo trộn
+          </motion.button>
+        </div>
+
+        <LayoutGroup id="practice-types">
+          <motion.div layoutScroll className="practice-types">
+            {['all', 'mcq', 'truefalse', 'short'].map((t) => (
+              <button key={t} type="button" className={kind === t ? 'active' : ''} onClick={() => switchKind(t)}>
+                {kind === t && <motion.i layoutId="practice-type-pill" className="practice-type-pill" transition={typePillSpring} />}
+                <span className="practice-type-label">{typeNames[t]}</span>
+                <span className="practice-type-count">{t === 'all' ? subjectQuestions.length : countByType[t]}</span>
+              </button>
+            ))}
+          </motion.div>
+        </LayoutGroup>
+
+        <div className="practice-progress">
+          <div>
+            <span>{meta.name} · {kind === 'all' ? 'Hỗn hợp' : typeNames[kind]}</span>
+            <b>
+              {filtered.length ? (
+                <>Câu <RollingValue value={index + 1} direction={direction || 1} /> / {filtered.length}</>
+              ) : '0 câu'}
+            </b>
+          </div>
+          <div className="progress-track practice-progress-track">
+            <i ref={ansBarRef} className="progress-answered-bar" />
+            <i ref={posBarRef} className="progress-position-bar" />
+            <span ref={sheenRef} className="progress-sheen" aria-hidden="true" />
+          </div>
+        </div>
+
+        {!item ? (
+          <div className="practice-empty">
+            <ListChecks size={27} />
+            <h3>Không tìm thấy câu hỏi</h3>
+            <p>Đổi môn học, loại câu hỏi hoặc chuyên đề để tiếp tục.</p>
+          </div>
+        ) : (
+          <div className="practice-workspace">
+            <aside className="question-rail">
+              <div className="rail-head">
+                <span>DANH SÁCH CÂU</span>
+                <small><RollingValue value={answered} direction={1} />/{filtered.length} đã làm</small>
+              </div>
+              <LayoutGroup id={`rail-${filterSignature}-${shuffleKey}`}>
+                <motion.div layoutScroll className="question-index-grid" ref={railGridRef}>
+                  {ordered.map((q, i) => {
+                    const qAns = answers[q.id];
+                    const statusClass = qAns?.checked || qAns?.selfRated ? (qAns.correct ? 'correct' : 'incorrect') : '';
+                    const isCurrent = i === index;
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        className={`${isCurrent ? 'current' : ''} ${statusClass}`}
+                        onClick={() => goToQuestion(i)}
+                      >
+                        {isCurrent && <motion.i layoutId="rail-active-ring" className="rail-active-ring" transition={railActiveSpring} aria-hidden="true" />}
+                        <span className="rail-num">{i + 1}</span>
+                      </button>
+                    );
+                  })}
+                </motion.div>
+              </LayoutGroup>
+              <div className="rail-key">
+                <span><i className="key-current" />Đang làm</span>
+                <span><i className="key-right" />Đúng</span>
+                <span><i className="key-wrong" />Sai</span>
+              </div>
+              <div className="rail-count">
+                <Sparkles size={15} />
+                <span><b>{subjectQuestions.length}</b> câu trong {meta.name}</span>
+              </div>
+            </aside>
+
+            <div className="question-stage">
+              <AnimatePresence mode="wait" custom={direction} initial={false}>
+                <QuestionCard
+                  key={cardKey}
+                  item={item}
+                  itemResponse={itemResponse}
+                  meta={meta}
+                  index={index}
+                  total={ordered.length}
+                  direction={direction}
+                  tfDraft={tfDraft}
+                  shortDraft={shortDraft}
+                  isReported={Boolean(reportedIds[item.id])}
+                  latestOutcome={latestOutcome}
+                  onOpenReport={() => { setReportError(''); setReportReason('Sai đáp án'); setReportOpen(true); }}
+                  onChooseMcq={chooseMcq}
+                  onSelectTf={(key, val) => setTfDraft((prev) => ({ ...prev, [key]: val }))}
+                  onCheckTf={checkTf}
+                  onChangeShort={setShortDraft}
+                  onCheckShort={checkShort}
+                  onRevealSample={() => setAnswer(item.id, { revealed: true })}
+                  onRateShort={rateShort}
+                  onGoTo={goToQuestion}
+                />
+              </AnimatePresence>
+            </div>
+          </div>
+        )}
+
+        <AnimatePresence>
+          {reportOpen && item && (
+            <motion.div
+              key="report-backdrop"
+              className="modal-backdrop practice-modal-backdrop"
+              variants={backdropMotion}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onMouseDown={(event) => event.target === event.currentTarget && !reportSaving && setReportOpen(false)}
+            >
+              <motion.form
+                className="report-question-modal modal-card practice-modal-card"
+                variants={modalCardMotion}
+                onSubmit={(event) => { event.preventDefault(); submitReport(); }}
+              >
+                <div className="modal-heading">
+                  <div>
+                    <span className="eyebrow">GÓP Ý ĐỂ CÂU HỎI CHÍNH XÁC HƠN</span>
+                    <h2>Báo cáo câu hỏi</h2>
+                  </div>
+                  <button type="button" className="modal-close" aria-label="Đóng" disabled={reportSaving} onClick={() => setReportOpen(false)}><X size={19} /></button>
+                </div>
+                <div className="report-question-context">
+                  <b>{meta.name} · {item.topic}</b>
+                  <p>{String(item.prompt || '').replace(/<[^>]*>/g, ' ').slice(0, 240)}</p>
+                </div>
+                <label>
+                  Vấn đề
+                  <select value={reportReason} onChange={(event) => setReportReason(event.target.value)}>
+                    <option>Sai đáp án</option>
+                    <option>Giải thích chưa đúng</option>
+                    <option>Câu hỏi bị lỗi hoặc khó hiểu</option>
+                    <option>Thiếu hình hoặc dữ kiện</option>
+                    <option>Khác</option>
+                  </select>
+                </label>
+                {reporterEmail
+                  ? <div className="report-account-email"><span>Email phản hồi từ tài khoản đang đăng nhập</span><b>{reporterEmail}</b></div>
+                  : <div className="report-account-email guest"><span>Bạn đang dùng với tư cách khách</span><b>Báo cáo sẽ không kèm email liên hệ. Đăng nhập để admin có thể phản hồi.</b></div>}
+                <label>
+                  Mô tả thêm
+                  <textarea rows="3" maxLength="1200" value={reportDetails} onChange={(event) => setReportDetails(event.target.value)} placeholder="Cho quản trị viên biết chi tiết để kiểm tra…" />
+                </label>
+                {!reportReady && <div className="auth-error"><Filter size={15} /><span>Chưa cấu hình dịch vụ gửi báo cáo. Cần bật EmailJS hoặc Firebase Database; nội dung chưa được gửi.</span></div>}
+                {reportError && <div className="auth-error">{reportError}</div>}
+                <div className="form-actions">
+                  <button type="button" className="cancel-button" disabled={reportSaving} onClick={() => setReportOpen(false)}>Hủy</button>
+                  <button type="submit" className="primary-button" disabled={reportSaving || !reportReady || reportCooldownLeft > 0}>
+                    <Flag size={15} />{reportSaving ? 'Đang gửi…' : reportCooldownLeft > 0 ? `Chờ ${reportCooldownLeft}s` : reportReady ? (reportViaEmail ? 'Gửi email cho admin' : 'Gửi báo cáo') : 'Chưa kết nối'}
+                  </button>
+                </div>
+                <small className="report-privacy-note">{reporterEmail ? 'Email tài khoản chỉ được gửi kèm báo cáo cho admin để phản hồi.' : 'Báo cáo gửi ẩn danh vì bạn chưa đăng nhập.'} Vui lòng không ghi thông tin cá nhân khác trong mô tả.</small>
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="practice-origin"><Filter size={14} /> Câu hỏi, đáp án và lời giải được đồng bộ khi máy chủ được cấu hình; tiến độ luyện tập lưu trên thiết bị này.</div>
+      </>}
+    </section>
+  );
 }
