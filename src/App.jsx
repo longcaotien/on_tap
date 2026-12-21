@@ -209,6 +209,7 @@ function App() {
     return () => window.clearTimeout(timer);
   }, [updateVersion, page]);
   useEffect(() => {
+    if (page === 'practice') return undefined;
     const pageContent = document.querySelector('.page-content');
     const sections = pageContent ? Array.from(pageContent.children) : [];
     if (!sections.length) return undefined;

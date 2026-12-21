@@ -79,3 +79,96 @@
 .notification-button i{animation:notifyPulse 2.4s ease-in-out infinite}
 .live-dot{animation:notifyPulse 2s ease-in-out infinite}
 @keyframes notifyPulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.35);opacity:.65}}
+
+/* ===== Nâng cấp chuyển động khu vực Luyện tập (GSAP + Motion) ===== */
+.practice-update-notice-shell{overflow:hidden;display:flow-root}
+.practice-select{transition:border-color .2s ease,box-shadow .2s ease,background-color .2s ease}
+.practice-select:hover{border-color:#c9d3c7}
+.practice-select:focus-within{border-color:#7c9d7e;box-shadow:0 0 0 3px #7c9d7e22;background:#fff}
+.practice-select>svg{transition:transform .25s cubic-bezier(.22,1,.36,1),color .2s}
+.practice-select:focus-within>svg{transform:rotate(180deg);color:#557a5a}
+.shuffle-button{transition:border-color .18s ease,background-color .18s ease,color .18s ease}
+.shuffle-icon-wrap{display:inline-flex;align-items:center;justify-content:center;transform-origin:50% 50%}
+
+/* Thanh lọc dạng câu với pill trượt (Motion layoutId) */
+.practice-types{position:relative}
+.practice-types button{position:relative;isolation:isolate;transition:color .2s ease}
+.practice-types button.active{background:transparent;color:#3d6646}
+.practice-types button:hover:not(.active){color:#49614c}
+.practice-types button .practice-type-label{position:relative;z-index:1;background:transparent;padding:0;border-radius:0;font:inherit;color:inherit}
+.practice-types button .practice-type-count{position:relative;z-index:1;font:8px var(--mono);color:#939a90;background:#f3f2ec;padding:2px 5px;border-radius:4px;transition:background-color .2s ease,color .2s ease}
+.practice-types button.active .practice-type-count{color:#497151;background:#fffefa}
+.practice-type-pill{position:absolute;inset:0;z-index:0;border-radius:6px;background:#eaf0e8;box-shadow:inset 0 0 0 1px #cfe0cd;pointer-events:none}
+
+/* Thanh tiến độ scaleX (GSAP GPU) + lớp đã trả lời + tia sáng */
+.practice-progress-track{position:relative;height:5px;background:#ecebe4}
+.practice-progress-track>i{position:absolute;inset:0;width:100%;transform:scaleX(0);transform-origin:left center;transition:none}
+.practice-progress-track>.progress-position-bar{z-index:1;background:#b9cfb9}
+.practice-progress-track>.progress-answered-bar{z-index:2;background:#5e8d64}
+.progress-sheen{position:absolute;top:0;bottom:0;left:0;width:30%;z-index:3;background:linear-gradient(90deg,transparent,rgba(255,255,255,.85),transparent);pointer-events:none;opacity:0;transform:translateX(-120%)}
+
+/* Số đếm lật dọc mượt (Motion AnimatePresence) */
+.rolling-num-clip{display:inline-grid;overflow:hidden;vertical-align:bottom;line-height:1.2;min-width:1ch;text-align:center}
+.rolling-num-item{grid-area:1 / 1;display:inline-block}
+.practice-progress b{display:inline-flex;align-items:center;gap:3px}
+.rail-head small{display:inline-flex;align-items:center;gap:1px}
+
+/* Thanh danh sách câu với vòng active trượt (Motion layoutId) */
+.question-index-grid{position:relative;scroll-behavior:smooth}
+.question-index-grid button{position:relative;isolation:isolate;transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease}
+.question-index-grid button:hover:not(.current){border-color:#b8cab7;background:#f4f8f2;color:#4f6b53}
+.question-index-grid button.current,.question-index-grid button.current.correct,.question-index-grid button.current.incorrect{box-shadow:none}
+.rail-active-ring{position:absolute;inset:-1px;z-index:1;border-radius:5px;border:1.5px solid #56825d;box-shadow:0 0 0 1px #56825d24;pointer-events:none}
+.rail-num{position:relative;z-index:2}
+
+/* Sân khấu chuyển câu + hạt giấy ấm khi trả lời đúng */
+.question-stage{min-width:0;position:relative;overflow-x:clip}
+.question-panel{position:relative;will-change:transform,opacity;transition:border-color .28s ease,box-shadow .28s ease}
+.question-panel.is-fresh-right{border-color:#b5d2b2;box-shadow:0 8px 24px #638b6718,0 2px 0 #d5e4d2}
+.question-panel.is-fresh-wrong{border-color:#e5c3b2;box-shadow:0 8px 22px #c87b5916,0 2px 0 #eed9cc}
+.spark-burst-layer{position:absolute;width:0;height:0;pointer-events:none;z-index:8;overflow:visible}
+.spark-dot{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;will-change:transform,opacity}
+.spark-glyph{position:absolute;left:-7px;top:-8px;font-size:13px;line-height:1;font-weight:700;will-change:transform,opacity}
+
+/* Lựa chọn trắc nghiệm & icon trạng thái */
+.answer-option{position:relative;transition:border-color .18s ease,background-color .18s ease,opacity .25s ease,box-shadow .18s ease}
+.answer-option .option-letter{transition:transform .24s cubic-bezier(.34,1.56,.64,1),background-color .2s ease,color .2s ease}
+.answer-option .option-copy{transition:transform .2s cubic-bezier(.22,1,.36,1)}
+.answer-option:hover:not(:disabled){border-color:#88aa88;background:#f5f9f2;box-shadow:0 3px 12px #3c5f3f0e}
+.answer-option:hover:not(:disabled) .option-letter{background:#e4efe1;color:#416748;transform:scale(1.06) rotate(-4deg)}
+.answer-option:hover:not(:disabled) .option-copy{transform:translateX(2px)}
+.answer-option.right{box-shadow:0 2px 10px #6e96701a}
+.answer-option.wrong{box-shadow:0 2px 10px #c97d5d16}
+.option-state-icon{flex:none;display:grid;place-items:center;margin-top:3px}
+.option-state-icon.is-right{color:#508054}
+.option-state-icon.is-wrong{color:#c47252}
+
+/* Câu Đúng – Sai với pill trượt + vạch đánh dấu đã chọn */
+.statement-card{transition:border-color .22s ease,background-color .22s ease,box-shadow .22s ease}
+.statement-card.has-draft{border-color:#d3e1d0;box-shadow:inset 3px 0 #89a88a}
+.tf-choices button{position:relative;isolation:isolate;transition:color .18s ease,border-color .18s ease,background-color .18s ease}
+.tf-choices button>span{position:relative;z-index:1}
+.tf-choices button:hover:not(:disabled):not(.chosen){border-color:#b8cab7;background:#f6faf4;color:#4f6b53}
+.tf-choices button.chosen{background:transparent;border-color:transparent;color:#3f6b47}
+.tf-choice-pill{position:absolute;inset:-1px;z-index:0;border-radius:5px;background:#e6f0e3;border:1px solid #8dae8f;pointer-events:none}
+.statement-card.wrong .tf-choices button.chosen{color:#9c523c}
+.statement-card.wrong .tf-choice-pill{background:#fbebe2;border-color:#d79e83}
+.statement-explanation-shell,.answer-feedback-shell,.sample-answer-shell{overflow:hidden}
+.statement-explanation{margin-top:0}
+.answer-feedback-shell>.answer-feedback{margin-top:0}
+.answer-feedback-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.answer-feedback-head>strong{font:600 13px var(--serif)}
+.feedback-spark-mark{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#dcebd7;color:#4b7d52;font-size:13px;flex:none}
+.check-answer-button.is-ready{box-shadow:0 3px 11px #405a4630}
+
+/* Điều hướng câu trước / tiếp */
+.question-nav-controls button{transition:background-color .18s ease,border-color .18s ease,color .18s ease}
+.question-nav-controls button:hover:not(:disabled){border-color:#b4c6b3;background:#f4f8f2;color:#46694c}
+.question-nav-controls button svg{transition:transform .22s cubic-bezier(.22,1,.36,1)}
+.question-nav-controls .nav-prev:hover:not(:disabled) svg{transform:translateX(-3px)}
+.question-nav-controls .nav-next:hover:not(:disabled) svg{transform:translateX(3px)}
+.question-nav-controls .nav-counter{display:inline-flex;align-items:center;gap:4px;font:8px var(--mono);color:#8d9288}
+
+/* Tắt animation CSS tĩnh cho modal báo lỗi vì Motion đã điều khiển cả mở/đóng */
+.practice-modal-backdrop,.practice-modal-card{animation:none}
+@media(max-width:620px){.practice-types button .practice-type-count{font-size:7px;padding:2px 4px}}
