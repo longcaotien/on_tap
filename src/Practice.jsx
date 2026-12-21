@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, Flag, ListChecks, LockKeyhole, Maximize2, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import katex from 'katex';
 import 'katex/contrib/mhchem';
 import 'katex/dist/katex.min.css';
@@ -11,7 +11,6 @@ import {
   RollingValue,
   backdropMotion,
   checkPopSpring,
-  choicePillSpring,
   drawerVariants,
   lightboxBackdropMotion,
   lightboxCardMotion,
@@ -27,10 +26,8 @@ import {
   playShuffleWave,
   playTfOutcome,
   questionCardVariants,
-  railActiveSpring,
   selfRateVariants,
   statementExplanationVariants,
-  typePillSpring,
   usePracticeEntrance,
   useProgressBarMotion,
   useRailAutoScroll,
@@ -44,11 +41,20 @@ const subjectMeta = {
 const typeNames = { all: 'Tất cả', mcq: 'Trắc nghiệm', truefalse: 'Đúng – Sai', short: 'Trả lời ngắn' };
 const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
 
+const texCache = new Map();
 function tex(source, display = false, chem = false) {
-  try { return katex.renderToString(chem ? `\\ce{${source}}` : source, { throwOnError: false, displayMode: display, strict: false, output: 'html' }); }
-  catch { return source; }
+  const key = `${display ? 1 : 0}:${chem ? 1 : 0}:${source}`;
+  const cached = texCache.get(key);
+  if (cached !== undefined) return cached;
+  try {
+    const rendered = katex.renderToString(chem ? `\\ce{${source}}` : source, { throwOnError: false, displayMode: display, strict: false, output: 'html' });
+    texCache.set(key, rendered);
+    return rendered;
+  } catch {
+    return source;
+  }
 }
-function RichText({ value = '', raw = false, className = '' }) {
+const RichText = memo(function RichText({ value = '', raw = false, className = '' }) {
   if (raw) return <div className={`question-rich-html ${className}`} dangerouslySetInnerHTML={{ __html: value }} />;
   const parts = value.split(/(\{\{[^}]+?\}\}|\$\$[\s\S]+?\$\$|\$[^$]+?\$|\*\*[^*]+?\*\*|\n)/g);
   return <span className={className}>{parts.map((part, index) => {
@@ -60,7 +66,7 @@ function RichText({ value = '', raw = false, className = '' }) {
     if (part.startsWith('**')) return <strong key={index}><RichText value={part.slice(2, -2)} /></strong>;
     return <span key={index}>{part}</span>;
   })}</span>;
-}
+});
 
 function renderFigureNode(figure, { compact = false, correct = false } = {}) {
   if (figure.kind === 'image' && figure.url) {
@@ -226,7 +232,6 @@ function QuestionCard({
       variants={questionCardVariants}
       initial="enter"
       animate="center"
-      exit="exit"
     >
       <div className="question-panel-top">
         <div>
@@ -260,10 +265,9 @@ function QuestionCard({
             const revealed = Boolean(itemResponse?.checked);
             const animateBadge = isFreshOutcome && revealed;
             return (
-              <motion.button
+              <button
                 key={i}
                 type="button"
-                whileTap={revealed ? undefined : { scale: 0.988 }}
                 className={`answer-option ${revealed && right ? 'right' : revealed && selected ? 'wrong' : ''} ${revealed && !selected && !right ? 'dim' : ''}`}
                 disabled={revealed}
                 onClick={() => onChooseMcq(i)}
@@ -294,7 +298,7 @@ function QuestionCard({
                     <X size={16} />
                   </motion.span>
                 )}
-              </motion.button>
+              </button>
             );
           })}
         </div>
@@ -316,11 +320,9 @@ function QuestionCard({
                 </div>
                 <div className="tf-choices">
                   <button type="button" disabled={revealed} className={selected === true ? 'chosen' : ''} onClick={() => onSelectTf(key, true)}>
-                    {selected === true && <motion.i layoutId={`tf-pill-${key}`} className="tf-choice-pill" transition={choicePillSpring} />}
                     <span>Đúng</span>
                   </button>
                   <button type="button" disabled={revealed} className={selected === false ? 'chosen' : ''} onClick={() => onSelectTf(key, false)}>
-                    {selected === false && <motion.i layoutId={`tf-pill-${key}`} className="tf-choice-pill" transition={choicePillSpring} />}
                     <span>Sai</span>
                   </button>
                 </div>
@@ -337,17 +339,14 @@ function QuestionCard({
             );
           })}
           {!itemResponse?.checked && (
-            <motion.button
+            <button
               type="button"
               className={`check-answer-button ${allTfChosen ? 'is-ready' : ''}`}
               disabled={!allTfChosen}
-              whileTap={allTfChosen ? { scale: 0.96 } : undefined}
-              animate={allTfChosen ? { scale: [1, 1.03, 1] } : { scale: 1 }}
-              transition={{ duration: 0.28 }}
               onClick={onCheckTf}
             >
               Kiểm tra câu trả lời <ArrowRight size={15} />
-            </motion.button>
+            </button>
           )}
         </div>
       )}
@@ -375,15 +374,14 @@ function QuestionCard({
               placeholder="Nhập số"
             />
             {!itemResponse?.checked && (
-              <motion.button
+              <button
                 type="button"
                 className="check-answer-button"
                 disabled={shortDraft === ''}
-                whileTap={shortDraft !== '' ? { scale: 0.96 } : undefined}
                 onClick={onCheckShort}
               >
                 Kiểm tra <ArrowRight size={15} />
-              </motion.button>
+              </button>
             )}
           </div>
         </div>
@@ -397,9 +395,10 @@ function QuestionCard({
               <motion.div
                 key="sample-text"
                 className="sample-answer-shell"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto', transition: { height: { duration: 0.3, ease: [0.22, 1, 0.36, 1] }, opacity: { duration: 0.24, delay: 0.05 } } }}
-                exit={{ opacity: 0, height: 0, transition: { duration: 0.16 } }}
+                variants={drawerVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
               >
                 <div className="sample-answer-text">
                   <b>Đáp án tham khảo</b>
@@ -407,16 +406,14 @@ function QuestionCard({
                 </div>
               </motion.div>
             ) : (
-              <motion.button
+              <button
                 key="sample-btn"
                 type="button"
                 className="check-answer-button"
-                whileTap={{ scale: 0.96 }}
-                exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.14 } }}
                 onClick={onRevealSample}
               >
                 Xem đáp án <ArrowRight size={15} />
-              </motion.button>
+              </button>
             )}
           </AnimatePresence>
         </div>
@@ -470,26 +467,73 @@ function QuestionCard({
         {item.type === 'short' && !item.items?.length && itemResponse?.revealed && !itemResponse?.selfRated && (
           <motion.div key={`rate-${item.id}`} className="self-rate" variants={selfRateVariants} initial="initial" animate="animate" exit="exit">
             <span>Bạn đã nắm được ý chính chưa?</span>
-            <motion.button type="button" whileTap={{ scale: 0.94 }} onClick={() => onRateShort(true)}>Đã hiểu</motion.button>
-            <motion.button type="button" whileTap={{ scale: 0.94 }} onClick={() => onRateShort(false)}>Cần ôn lại</motion.button>
+            <button type="button" onClick={() => onRateShort(true)}>Đã hiểu</button>
+            <button type="button" onClick={() => onRateShort(false)}>Cần ôn lại</button>
           </motion.div>
         )}
       </AnimatePresence>
 
       <div className="question-nav-controls">
-        <motion.button type="button" className="nav-prev" disabled={index === 0} whileTap={index === 0 ? undefined : { scale: 0.96 }} onClick={() => onGoTo(index - 1)}>
+        <button type="button" className="nav-prev" disabled={index === 0} onClick={() => onGoTo(index - 1)}>
           <ArrowLeft size={15} /> Câu trước
-        </motion.button>
+        </button>
         <span className="nav-counter">
           <RollingValue value={index + 1} direction={direction || 1} /> / {total}
         </span>
-        <motion.button type="button" className="nav-next" disabled={index >= total - 1} whileTap={index >= total - 1 ? undefined : { scale: 0.96 }} onClick={() => onGoTo(index + 1)}>
+        <button type="button" className="nav-next" disabled={index >= total - 1} onClick={() => onGoTo(index + 1)}>
           Câu tiếp <ArrowRight size={15} />
-        </motion.button>
+        </button>
       </div>
     </motion.article>
   );
 }
+
+const QuestionRail = memo(function QuestionRail({
+  ordered,
+  answers,
+  index,
+  answered,
+  filteredLength,
+  subjectCount,
+  metaName,
+  railGridRef,
+  onGoTo,
+}) {
+  return (
+    <aside className="question-rail">
+      <div className="rail-head">
+        <span>DANH SÁCH CÂU</span>
+        <small><RollingValue value={answered} direction={1} />/{filteredLength} đã làm</small>
+      </div>
+      <div className="question-index-grid" ref={railGridRef}>
+        {ordered.map((q, i) => {
+          const qAns = answers[q.id];
+          const statusClass = qAns?.checked || qAns?.selfRated ? (qAns.correct ? 'correct' : 'incorrect') : '';
+          const isCurrent = i === index;
+          return (
+            <button
+              key={q.id}
+              type="button"
+              className={`${isCurrent ? 'current' : ''} ${statusClass}`}
+              onClick={() => onGoTo(i)}
+            >
+              <span className="rail-num">{i + 1}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="rail-key">
+        <span><i className="key-current" />Đang làm</span>
+        <span><i className="key-right" />Đúng</span>
+        <span><i className="key-wrong" />Sai</span>
+      </div>
+      <div className="rail-count">
+        <Sparkles size={15} />
+        <span><b>{subjectCount}</b> câu trong {metaName}</span>
+      </div>
+    </aside>
+  );
+});
 
 export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'chemistry'], questionOverrides = [], lessonQuestions = [], onReportQuestion, reportReady = true, reportViaEmail = false, reporterEmail = '', updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
   const availableSubjects = useMemo(() => [...new Set(allowedSubjects.filter((id) => Object.hasOwn(subjectMeta, id)))], [allowedSubjects]);
@@ -528,21 +572,55 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const ansBarRef = useRef(null);
   const sheenRef = useRef(null);
   const outcomeSeqRef = useRef(0);
+  const indexRef = useRef(index);
+  indexRef.current = index;
   const prevFilterSignatureRef = useRef(`${subject}:${kind}:${topic}`);
 
   const meta = subjectMeta[subject] || { name: 'Không có môn đang mở', color: 'gray', url: '#' };
-  const subjectQuestions = availableSubjects.includes(subject) ? allQuestions.filter((q) => q.subject === subject) : [];
-  const topicNames = [...new Set(subjectQuestions.map((q) => q.topic))];
-  const filtered = useMemo(() => subjectQuestions.filter((q) => (kind === 'all' || q.type === kind) && (topic === 'all' || q.topic === topic)), [subject, kind, topic]);
-  const answered = filtered.filter((q) => answers[q.id]?.checked || answers[q.id]?.selfRated).length;
-  const correctCount = filtered.filter((q) => (answers[q.id]?.checked || answers[q.id]?.selfRated) && answers[q.id]?.correct).length;
-  const totalAnswered = Object.values(answers).filter((entry) => entry?.checked || entry?.selfRated).length;
+  const subjectQuestions = useMemo(
+    () => (availableSubjects.includes(subject) ? allQuestions.filter((q) => q.subject === subject) : []),
+    [availableSubjects, allQuestions, subject],
+  );
+  const topicNames = useMemo(
+    () => [...new Set(subjectQuestions.map((q) => q.topic))],
+    [subjectQuestions],
+  );
+  const filtered = useMemo(
+    () => subjectQuestions.filter((q) => (kind === 'all' || q.type === kind) && (topic === 'all' || q.topic === topic)),
+    [subjectQuestions, kind, topic],
+  );
+  const { answered, correctCount } = useMemo(() => {
+    let ans = 0;
+    let right = 0;
+    for (const q of filtered) {
+      const entry = answers[q.id];
+      if (entry?.checked || entry?.selfRated) {
+        ans += 1;
+        if (entry.correct) right += 1;
+      }
+    }
+    return { answered: ans, correctCount: right };
+  }, [filtered, answers]);
+  const totalAnswered = useMemo(
+    () => Object.values(answers).filter((entry) => entry?.checked || entry?.selfRated).length,
+    [answers],
+  );
   const isAllDone = filtered.length > 0 && answered === filtered.length;
   const accuracy = filtered.length ? Math.round((correctCount / filtered.length) * 100) : 0;
   const canRestart = answered > 0 || index > 0 || customOrder !== null;
-  const countByType = Object.fromEntries(['mcq', 'truefalse', 'short'].map((t) => [t, subjectQuestions.filter((q) => q.type === t).length]));
+  const countByType = useMemo(() => {
+    const counts = { mcq: 0, truefalse: 0, short: 0 };
+    for (const q of subjectQuestions) {
+      if (q.type in counts) counts[q.type] += 1;
+    }
+    return counts;
+  }, [subjectQuestions]);
 
-  const ordered = customOrder ? customOrder.map((id) => filtered.find((q) => q.id === id)).filter(Boolean) : filtered;
+  const ordered = useMemo(() => {
+    if (!customOrder) return filtered;
+    const byId = new Map(filtered.map((q) => [q.id, q]));
+    return customOrder.map((id) => byId.get(id)).filter(Boolean);
+  }, [customOrder, filtered]);
   const item = ordered[index];
   const itemResponse = item ? answers[item.id] : null;
   const filterSignature = `${subject}:${kind}:${topic}`;
@@ -607,14 +685,14 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
 
   function setAnswer(id, value) { setAnswers((prev) => ({ ...prev, [id]: { ...prev[id], ...value } })); }
 
-  function goToQuestion(next) {
+  const goToQuestion = useCallback((next) => {
     const clamped = Math.max(0, Math.min(next, ordered.length - 1));
-    if (clamped === index) return;
-    setDirection(clamped > index ? 1 : -1);
+    if (clamped === indexRef.current) return;
+    setDirection(clamped > indexRef.current ? 1 : -1);
     setIndex(clamped);
     setShortDraft('');
     setProgressPulse((k) => k + 1);
-  }
+  }, [ordered.length]);
 
   function chooseMcq(optionIndex) {
     const correct = optionIndex === item.answer;
@@ -821,33 +899,29 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
             <ChevronDown size={15} />
           </label>
           <div className="practice-actions">
-            <motion.button
+            <button
               type="button"
               className="restart-button"
               disabled={!canRestart}
-              whileTap={canRestart ? { scale: 0.95 } : undefined}
               onClick={handleRestartClick}
               title="Xóa bài làm hiện tại và quay về câu 1"
             >
               <span className="restart-icon-wrap" ref={resetIconRef}><RotateCcw size={14} /></span> Làm lại từ đầu
-            </motion.button>
-            <motion.button type="button" className="shuffle-button" whileTap={{ scale: 0.95 }} onClick={randomize}>
+            </button>
+            <button type="button" className="shuffle-button" onClick={randomize}>
               <span className="shuffle-icon-wrap" ref={shuffleIconRef}><Shuffle size={15} /></span> Xáo trộn
-            </motion.button>
+            </button>
           </div>
         </div>
 
-        <LayoutGroup id="practice-types">
-          <motion.div layoutScroll className="practice-types">
-            {['all', 'mcq', 'truefalse', 'short'].map((t) => (
-              <button key={t} type="button" className={kind === t ? 'active' : ''} onClick={() => switchKind(t)}>
-                {kind === t && <motion.i layoutId="practice-type-pill" className="practice-type-pill" transition={typePillSpring} />}
-                <span className="practice-type-label">{typeNames[t]}</span>
-                <span className="practice-type-count">{t === 'all' ? subjectQuestions.length : countByType[t]}</span>
-              </button>
-            ))}
-          </motion.div>
-        </LayoutGroup>
+        <div className="practice-types">
+          {['all', 'mcq', 'truefalse', 'short'].map((t) => (
+            <button key={t} type="button" className={kind === t ? 'active' : ''} onClick={() => switchKind(t)}>
+              <span className="practice-type-label">{typeNames[t]}</span>
+              <span className="practice-type-count">{t === 'all' ? subjectQuestions.length : countByType[t]}</span>
+            </button>
+          ))}
+        </div>
 
         <div className="practice-progress">
           <div>
@@ -905,12 +979,12 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
                   </p>
                 </div>
                 <div className="complete-actions">
-                  <motion.button type="button" className="outline-button" whileTap={{ scale: 0.96 }} onClick={() => performRestart('filtered', { shuffleAfter: true })}>
+                  <button type="button" className="outline-button" onClick={() => performRestart('filtered', { shuffleAfter: true })}>
                     <Shuffle size={14} /> Xáo trộn & làm lại
-                  </motion.button>
-                  <motion.button type="button" className="primary-button" whileTap={{ scale: 0.96 }} onClick={() => setRestartOpen(true)}>
+                  </button>
+                  <button type="button" className="primary-button" onClick={() => setRestartOpen(true)}>
                     <RotateCcw size={14} /> Làm lại từ đầu
-                  </motion.button>
+                  </button>
                 </div>
               </div>
             </motion.div>
@@ -925,68 +999,42 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
           </div>
         ) : (
           <div className="practice-workspace">
-            <aside className="question-rail">
-              <div className="rail-head">
-                <span>DANH SÁCH CÂU</span>
-                <small><RollingValue value={answered} direction={1} />/{filtered.length} đã làm</small>
-              </div>
-              <LayoutGroup id={`rail-${filterSignature}-${shuffleKey}-${resetKey}`}>
-                <motion.div layoutScroll className="question-index-grid" ref={railGridRef}>
-                  {ordered.map((q, i) => {
-                    const qAns = answers[q.id];
-                    const statusClass = qAns?.checked || qAns?.selfRated ? (qAns.correct ? 'correct' : 'incorrect') : '';
-                    const isCurrent = i === index;
-                    return (
-                      <button
-                        key={q.id}
-                        type="button"
-                        className={`${isCurrent ? 'current' : ''} ${statusClass}`}
-                        onClick={() => goToQuestion(i)}
-                      >
-                        {isCurrent && <motion.i layoutId="rail-active-ring" className="rail-active-ring" transition={railActiveSpring} aria-hidden="true" />}
-                        <span className="rail-num">{i + 1}</span>
-                      </button>
-                    );
-                  })}
-                </motion.div>
-              </LayoutGroup>
-              <div className="rail-key">
-                <span><i className="key-current" />Đang làm</span>
-                <span><i className="key-right" />Đúng</span>
-                <span><i className="key-wrong" />Sai</span>
-              </div>
-              <div className="rail-count">
-                <Sparkles size={15} />
-                <span><b>{subjectQuestions.length}</b> câu trong {meta.name}</span>
-              </div>
-            </aside>
+            <QuestionRail
+              ordered={ordered}
+              answers={answers}
+              index={index}
+              answered={answered}
+              filteredLength={filtered.length}
+              subjectCount={subjectQuestions.length}
+              metaName={meta.name}
+              railGridRef={railGridRef}
+              onGoTo={goToQuestion}
+            />
 
             <div className="question-stage">
-              <AnimatePresence mode="wait" custom={direction} initial={false}>
-                <QuestionCard
-                  key={cardKey}
-                  item={item}
-                  itemResponse={itemResponse}
-                  meta={meta}
-                  index={index}
-                  total={ordered.length}
-                  direction={direction}
-                  tfDraft={tfDraft}
-                  shortDraft={shortDraft}
-                  isReported={Boolean(reportedIds[item.id])}
-                  latestOutcome={latestOutcome}
-                  onOpenReport={() => { setReportError(''); setReportReason('Sai đáp án'); setReportOpen(true); }}
-                  onZoomFigure={setZoomFigure}
-                  onChooseMcq={chooseMcq}
-                  onSelectTf={(key, val) => setTfDraft((prev) => ({ ...prev, [key]: val }))}
-                  onCheckTf={checkTf}
-                  onChangeShort={setShortDraft}
-                  onCheckShort={checkShort}
-                  onRevealSample={() => setAnswer(item.id, { revealed: true })}
-                  onRateShort={rateShort}
-                  onGoTo={goToQuestion}
-                />
-              </AnimatePresence>
+              <QuestionCard
+                key={cardKey}
+                item={item}
+                itemResponse={itemResponse}
+                meta={meta}
+                index={index}
+                total={ordered.length}
+                direction={direction}
+                tfDraft={tfDraft}
+                shortDraft={shortDraft}
+                isReported={Boolean(reportedIds[item.id])}
+                latestOutcome={latestOutcome}
+                onOpenReport={() => { setReportError(''); setReportReason('Sai đáp án'); setReportOpen(true); }}
+                onZoomFigure={setZoomFigure}
+                onChooseMcq={chooseMcq}
+                onSelectTf={(key, val) => setTfDraft((prev) => ({ ...prev, [key]: val }))}
+                onCheckTf={checkTf}
+                onChangeShort={setShortDraft}
+                onCheckShort={checkShort}
+                onRevealSample={() => setAnswer(item.id, { revealed: true })}
+                onRateShort={rateShort}
+                onGoTo={goToQuestion}
+              />
             </div>
           </div>
         )}

@@ -14,9 +14,9 @@ export function MotionProvider({ children }) {
 }
 
 export const pageTransition = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.28, ease: [0.22, 1, 0.36, 1] } },
-  exit: { opacity: 0, y: -6, transition: { duration: 0.12, ease: 'easeIn' } },
+  initial: { opacity: 0, y: 8 },
+  animate: { opacity: 1, y: 0, transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } },
+  exit: { opacity: 0, y: -4, transition: { duration: 0.08, ease: 'easeIn' } },
 };
 
 export const toastMotion = {
@@ -82,14 +82,16 @@ export function useDashboardMotion(scopeRef) {
         .from('.lesson-row', { x: -14, autoAlpha: 0, duration: 0.45, stagger: 0.08 }, 1.3)
         .from('.integration-note', { y: 12, autoAlpha: 0, duration: 0.5 }, 1.45);
 
-      // Chuyển động nền, rất nhẹ: mặt trời thở, lá bay, ghi chú nghiêng.
+      return () => tl.kill();
+    });
+
+    // Chuyển động nền vô hạn chỉ chạy trên thiết bị có chuột để tiết kiệm pin & giữ 60fps trên điện thoại.
+    mm.add('(hover: hover) and (pointer: fine)', () => {
       gsap.to('.art-sun', { scale: 1.06, duration: 3.4, yoyo: true, repeat: -1, ease: 'sine.inOut', delay: 1.2 });
       gsap.to('.art-leaf.leaf-one', { y: -9, rotation: 7, duration: 3.1, yoyo: true, repeat: -1, ease: 'sine.inOut' });
       gsap.to('.art-leaf.leaf-two', { y: 8, rotation: -9, duration: 3.8, yoyo: true, repeat: -1, ease: 'sine.inOut' });
       gsap.to('.art-spark', { rotation: 360, duration: 18, repeat: -1, ease: 'none', transformOrigin: '50% 50%' });
       gsap.to('.focus-scribble', { rotation: 14, duration: 2.6, yoyo: true, repeat: -1, ease: 'sine.inOut' });
-
-      return () => tl.kill();
     });
 
     return () => mm.revert();

@@ -223,13 +223,6 @@ function App() {
     return () => entrance.cancel();
   }, [page]);
   useEffect(() => {
-    if (page !== 'home') return undefined;
-    const art = document.querySelector('.hero-art');
-    if (!art) return undefined;
-    const float = animate(art, { y: [0, -5], duration: 2600, ease: 'inOutSine', loop: true, alternate: true });
-    return () => float.revert();
-  }, [page]);
-  useEffect(() => {
     if (!authReady) return;
     if (!db) {
       remoteListening.current = false;
@@ -530,7 +523,10 @@ function App() {
     const directory = new URL('.', window.location.href).pathname;
     const destination = nextPage === 'admin' ? `${directory}admin.html` : directory;
     if (window.location.pathname !== destination) window.history.pushState({}, '', destination);
-    setPage(nextPage); setMobileNav(false); window.scrollTo({ top: 0, behavior: 'smooth' });
+    setPage(nextPage);
+    setMobileNav(false);
+    const isMobile = window.matchMedia?.('(max-width: 850px), (pointer: coarse)').matches;
+    window.scrollTo({ top: 0, behavior: isMobile ? 'auto' : 'smooth' });
   }
   function launchPractice(subjectId, type = 'all', lessonQuestions = [], progressSubjectId = '') {
     const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
