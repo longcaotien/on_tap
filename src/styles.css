@@ -379,4 +379,40 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
   .auto-advance-copy{font-size:8px}
 }
 
+/* ===== Quản trị: câu tạm đóng & lịch sử người dùng đã vào ===== */
+.qa-toolbar{flex-wrap:wrap}
+.qa-question-card.is-closed{background:#f7f6f1;border-style:dashed;border-color:#d8d5cb;opacity:.88}
+.qa-subject-mark.gray{background:#ecebe5;color:#83867e}
+.qa-closed-tag{display:inline-flex;align-items:center;gap:3px;padding:2px 6px;border-radius:999px;background:#faece5;color:#a85d44;font:700 7px var(--mono);letter-spacing:.35px}
+.qa-restore-button{display:inline-flex;align-items:center;gap:5px;border:1px solid #b5d1b2;background:#edf6ea;color:#3c6c44;border-radius:6px;padding:7px 10px;font-size:7.5px;font-weight:700;cursor:pointer;white-space:nowrap;transition:background-color .15s ease,border-color .15s ease}
+.qa-restore-button:hover:not(:disabled){background:#e2f0dd;border-color:#8eb78b}
+.qa-restore-button:disabled{opacity:.55;cursor:not-allowed}
+.qa-visibility-row{margin:0 0 12px;padding:12px 14px;border:1px solid #e4e5dc;border-radius:9px;background:#faf9f4}
+
+.user-dir-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.user-dir-search{flex:1 1 220px;min-width:0;display:flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid #e3e5dd;border-radius:7px;background:#fffefa;color:#899289}
+.user-dir-search input{flex:1;min-width:0;border:0;outline:0;background:transparent;font-size:8.5px;color:#3e4d41}
+.user-dir-filters{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.user-dir-filters button{display:inline-flex;align-items:center;gap:5px;border:1px solid #e3e5dd;background:#fffefa;color:#6f7c70;border-radius:999px;padding:5px 9px;font-size:7.5px;font-weight:600;cursor:pointer;transition:background-color .15s ease,border-color .15s ease,color .15s ease}
+.user-dir-filters button span{font:7px var(--mono);color:#919990}
+.user-dir-filters button.active{border-color:#b5d1b2;background:#edf5ea;color:#3c6943}
+.user-dir-filters button.active span{color:#497550}
+
+.active-user-row{flex-wrap:wrap}
+.active-user-row.is-offline{background:#faf9f4}
+.active-user-row.is-blocked{border-color:#edd3c6;background:#fdf6f2}
+.active-user-dot.online{background:#6fa675;box-shadow:0 0 0 3px #6fa67522}
+.active-user-dot.offline{background:#b7bdb5;box-shadow:none}
+.active-allowed-badge{flex:none;padding:5px 7px;border-radius:12px;background:#ebf4e8;color:#3f6e46;font:7px var(--mono)}
+.user-row-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:auto}
+.user-action-btn{width:auto!important;min-width:52px;padding:0 9px;font-size:7px;font-weight:600;white-space:nowrap}
+.user-action-btn.allow{border-color:#c6dfc3;background:#eff7ec;color:#3e6d45}
+.user-action-btn.allow:hover:not(:disabled){background:#e2f0dd;border-color:#98bf95}
+
+@media(max-width:620px){
+  .user-row-actions{width:100%;margin-left:0;justify-content:flex-end}
+  .qa-card-actions{flex-wrap:wrap;justify-content:flex-end}
+}
+
+
 

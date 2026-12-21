@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, FastForward, Filter, Flag, ListChecks, LockKeyhole, Maximize2, Pause, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, FastForward, Filter, Flag, ListChecks, LockKeyhole, Maximize2, Pause, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import katex from 'katex';
 import 'katex/contrib/mhchem';
@@ -47,9 +47,9 @@ const AUTO_ADVANCE_SLOW_LONG_MS = 3400;
 const RICH_TOKEN_RE = /(\{\{[^}]+?\}\}|\$\$[\s\S]+?\$\$|\$[^$]+?\$|\*\*[^*]+?\*\*|\n)/g;
 
 const subjectMeta = {
-  biology: { name: 'Sinh học', color: 'sage', url: 'https://longcaotien.github.io/on_tap_sinh_hoc/' },
-  physics: { name: 'Vật lý', color: 'blue', url: 'https://longcaotien.github.io/on_tn_ly/' },
-  chemistry: { name: 'Hóa học', color: 'coral', url: 'https://longcaotien.github.io/on_tap_hh/' },
+  biology: { name: 'Sinh học', color: 'sage', label: 'Sinh học 11 · 136 câu' },
+  physics: { name: 'Vật lý', color: 'blue', label: 'Vật lý 11 · 40 câu' },
+  chemistry: { name: 'Hóa học', color: 'coral', label: 'Hóa học 11 · 90 câu' },
 };
 const typeNames = { all: 'Tất cả', mcq: 'Trắc nghiệm', truefalse: 'Đúng – Sai', short: 'Trả lời ngắn' };
 const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -1017,9 +1017,8 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
         <div>
           <span className="eyebrow section-eyebrow">ÔN TẬP TRONG MỘT KHÔNG GIAN</span>
           <h1>Luyện tập<span className="period">.</span></h1>
-          <p>Toàn bộ câu hỏi và lời giải từ ba môn học đã được gom tại đây.</p>
+          <p>Toàn bộ câu hỏi và lời giải từ các môn học đang mở.</p>
         </div>
-        <a className="source-link" href={meta.url} target="_blank" rel="noreferrer">Trang nguồn <ExternalLink size={14} /></a>
       </div>
 
       {availableSubjects.length === 0 ? (
@@ -1034,9 +1033,11 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
           <label className="practice-select">
             <span>MÔN HỌC</span>
             <select value={subject} onChange={(e) => switchSubject(e.target.value)}>
-              <option value="biology" disabled={!availableSubjects.includes('biology')}>Sinh học 11 · {availableSubjects.includes('biology') ? '136 câu' : 'Đang khóa'}</option>
-              <option value="physics" disabled={!availableSubjects.includes('physics')}>Vật lý 11 · {availableSubjects.includes('physics') ? '40 câu' : 'Đang khóa'}</option>
-              <option value="chemistry" disabled={!availableSubjects.includes('chemistry')}>Hóa học 11 · {availableSubjects.includes('chemistry') ? '90 câu' : 'Đang khóa'}</option>
+              {availableSubjects.map((id) => (
+                <option key={id} value={id}>
+                  {subjectMeta[id].name} 11 · {allQuestions.filter((q) => q.subject === id).length} câu
+                </option>
+              ))}
             </select>
             <ChevronDown size={15} />
           </label>

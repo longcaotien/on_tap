@@ -416,26 +416,23 @@ function App() {
       presenceHeartbeatRef.current = null;
       return;
     }
-    const { deleteDoc, doc, serverTimestamp, setDoc } = firestoreApi;
+    const { doc, serverTimestamp, setDoc } = firestoreApi;
     const sessionRef = doc(db, 'activeSessions', user.uid);
     const heartbeat = () => {
       if (document.visibilityState === 'hidden') return;
       setDoc(sessionRef, { email: user.email, page: currentPageRef.current, lastSeen: serverTimestamp() })
-        .catch((error) => console.warn('Could not update active-user presence', error));
+        .catch((error) => console.warn('Could not update user presence history', error));
     };
     presenceHeartbeatRef.current = heartbeat;
     heartbeat();
     const timer = window.setInterval(heartbeat, 60_000);
     const onVisibilityChange = () => { if (document.visibilityState === 'visible') heartbeat(); };
-    const onPageHide = () => { deleteDoc(sessionRef).catch(() => {}); };
     document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('pagehide', onPageHide);
+    // Keep activeSessions/{uid} persisted in Firestore after tab close/logout so admin can view & manage past users.
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('pagehide', onPageHide);
       presenceHeartbeatRef.current = null;
-      deleteDoc(sessionRef).catch(() => {});
     };
   }, [authReady, db, firestoreApi, user?.uid, user?.email, accessDenied]);
   useEffect(() => { presenceHeartbeatRef.current?.(); }, [page]);
@@ -447,9 +444,9 @@ function App() {
       setActiveUsers(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
       setActiveUsersError('');
     }, (error) => {
-      console.error('Active-user listener failed', error);
+      console.error('User history listener failed', error);
       setActiveUsers([]);
-      setActiveUsersError('Không tải được người dùng đang hoạt động. Cần triển khai Firestore Rules mới.');
+      setActiveUsersError('Không tải được lịch sử email người dùng. Kiểm tra Firestore Rules.');
     });
   }, [db, firestoreApi, firestoreAdmin]);
 
@@ -503,13 +500,13 @@ function App() {
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
 
-  const filteredSubjects = useMemo(() => subjects.filter((subject) => {
+  const openSubjects = useMemo(() => subjects.filter((subject) => subject.open), [subjects]);
+  const filteredSubjects = useMemo(() => openSubjects.filter((subject) => {
     const matchesText = `${subject.title} ${subject.subtitle} ${subject.description}`.toLowerCase().includes(query.toLowerCase());
-    const matchesFilter = filter === 'Tất cả' || (filter === 'Đang mở' ? subject.open : !subject.open);
-    return matchesText && matchesFilter;
-  }), [subjects, query, filter]);
-  const activeLessons = lessons.filter((lesson) => lesson.open && subjects.some((subject) => subject.id === lesson.subjectId && subject.open));
-  const totalQuestions = subjects.reduce((sum, subject) => sum + Number(subject.lessons || 0), 0);
+    return matchesText;
+  }), [openSubjects, query]);
+  const activeLessons = lessons.filter((lesson) => lesson.open && openSubjects.some((subject) => subject.id === lesson.subjectId));
+  const totalQuestions = openSubjects.reduce((sum, subject) => sum + Number(subject.lessons || 0), 0);
   const completed = Object.values(progress).reduce((sum, count) => sum + Number(count || 0), 0);
   const overall = totalQuestions ? Math.min(100, Math.round((completed / totalQuestions) * 100)) : 0;
 
@@ -765,12 +762,34 @@ function App() {
     setAccessPolicy(normalized);
     setToast('Đã lưu chính sách truy cập.');
   }
-  async function blockActiveUser(email) {
+  async function setUserAccessDecision(email, decision = 'block') {
     const target = String(email || '').trim();
-    if (!target || target.toLowerCase() === ADMIN_EMAIL) throw new Error('Không thể chặn tài khoản quản trị viên.');
-    const allowedEmails = accessEntries.filter((entry) => entry.decision === 'allow').map((entry) => entry.email);
-    const blockedEmails = accessEntries.filter((entry) => entry.decision === 'block').map((entry) => entry.email);
-    await saveAccessPolicy({ mode: accessPolicy.mode, allowedEmails, blockedEmails: [...blockedEmails, target] });
+    const targetKey = target.toLowerCase();
+    if (!target) throw new Error('Email không hợp lệ.');
+    if (decision === 'block' && targetKey === ADMIN_EMAIL) throw new Error('Không thể chặn tài khoản quản trị viên.');
+    const allowedEmails = accessEntries
+      .filter((entry) => entry.decision === 'allow' && String(entry.email || '').toLowerCase() !== targetKey)
+      .map((entry) => entry.email);
+    const blockedEmails = accessEntries
+      .filter((entry) => entry.decision === 'block' && String(entry.email || '').toLowerCase() !== targetKey)
+      .map((entry) => entry.email);
+    if (decision === 'allow') allowedEmails.push(target);
+    if (decision === 'block') blockedEmails.push(target);
+    await saveAccessPolicy({ mode: accessPolicy.mode, allowedEmails, blockedEmails });
+    setToast(
+      decision === 'block'
+        ? `Đã chặn email ${target}.`
+        : decision === 'allow'
+          ? `Đã thêm ${target} vào danh sách cho phép.`
+          : `Đã gỡ trạng thái đặc biệt của ${target}.`,
+    );
+  }
+  async function deleteUserHistory(entryId) {
+    if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Cần quyền quản trị viên đã xác minh.');
+    if (!entryId) return;
+    const { deleteDoc, doc } = firestoreApi;
+    await deleteDoc(doc(db, 'activeSessions', entryId));
+    setToast('Đã xóa email khỏi lịch sử hoạt động.');
   }
   async function resolveQuestionReport(report, status = 'reviewed', reviewNote = '') {
     if (!firestoreAdmin) throw new Error('Bạn chưa có quyền xử lý báo cáo.');
@@ -784,8 +803,12 @@ function App() {
     await updateDoc(doc(db, 'questionReports', report.id), { status, reviewNote: String(reviewNote).slice(0, 1000), reviewedAt: serverTimestamp() });
   }
   async function archiveQuestion(question) {
-    if (!window.confirm(`Ẩn câu hỏi “${String(question.prompt || '').replace(/<[^>]*>/g, '').slice(0, 80)}…” khỏi kho luyện tập?`)) return;
     await saveQuestion({ ...question, deleted: true });
+    setToast('Đã tạm đóng câu hỏi; học sinh sẽ không thấy cho tới khi bạn bật lại.');
+  }
+  async function restoreQuestion(question) {
+    await saveQuestion({ ...question, deleted: false });
+    setToast('Đã bật lại câu hỏi lên website.');
   }
   function removeSubject(subject) {
     if (!window.confirm(`Xóa môn “${subject.title}” khỏi bảng điều khiển?`)) return;
@@ -860,12 +883,12 @@ function App() {
       <div className="page-content">
         <AnimatePresence mode="wait" initial={false}>
         <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate" exit="exit">
-        {page === 'home' && <Dashboard subjects={subjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={subjects.filter((subject) => subject.open && ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
-        {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} filter={filter} setFilter={setFilter} query={query} onEdit={(subject) => { setEditing(subject); setModal('subject'); }} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
-        {page === 'schedule' && <SchedulePage lessons={lessons} subjects={subjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
-        {page === 'stats' && <StatsPage subjects={subjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
-        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} activeUsers={activeUsers} activeUsersError={activeUsersError} onBlockActiveUser={blockActiveUser} accessPolicy={accessPolicy} accessEntries={accessEntries} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
+        {page === 'home' && <Dashboard subjects={openSubjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={openSubjects.filter((subject) => ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} query={query} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
+        {page === 'schedule' && <SchedulePage lessons={activeLessons} subjects={openSubjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
+        {page === 'stats' && <StatsPage subjects={openSubjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
+        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} activeUsers={activeUsers} activeUsersError={activeUsersError} onSetUserAccess={setUserAccessDecision} onDeleteUserHistory={deleteUserHistory} accessPolicy={accessPolicy} accessEntries={accessEntries} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onRestoreQuestion={restoreQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
         </motion.div>
         </AnimatePresence>
       </div>
@@ -934,23 +957,19 @@ function SubjectCard({ subject, progress = 0, index, onClick }) {
   </article>;
 }
 
-function SubjectsPage({ subjects, filter, setFilter, query, onEdit, onStart, admin, onAdd }) {
-  const tabs = ['Tất cả', 'Đang mở', 'Tạm đóng'];
-  return <><PageIntro tag="THƯ VIỆN HỌC TẬP" title={<>Môn học của bạn<span className="period">.</span></>} body="Ba môn học, ba cách khám phá. Chọn một chủ đề và đi tiếp từ nơi bạn dừng lại." action={admin && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Thêm môn học</button>} />
-    <div className="subject-toolbar"><div className="filter-pills">{tabs.map((tab) => <button key={tab} className={filter === tab ? 'active' : ''} onClick={() => setFilter(tab)}>{tab}{tab === 'Tất cả' && <span>{subjects.length}</span>}</button>)}</div><span className="result-count">{query ? `Kết quả cho “${query}”` : `${subjects.length} môn trong thư viện`}</span></div>
-    {subjects.length ? <div className="subject-grid subjects-page-grid">{subjects.map((subject, index) => <SubjectCard key={subject.id} subject={subject} index={index} onClick={() => onStart(subject)} />)}</div> : <div className="empty-panel"><Search size={25} /><h3>Chưa tìm thấy môn học</h3><p>Thử từ khóa khác hoặc bỏ bộ lọc nhé.</p></div>}
-    <div className="source-footnote"><Link2 size={16} /> Nội dung ôn tập được cung cấp bởi các trang gốc của Long Cao Tiến. <span>Tiến độ từng câu được lưu riêng tại từng môn.</span></div>
+function SubjectsPage({ subjects, query, onStart, admin, onAdd }) {
+  return <><PageIntro tag="THƯ VIỆN HỌC TẬP" title={<>Môn học của bạn<span className="period">.</span></>} body="Chỉ hiển thị các môn học đang được mở. Chọn một chủ đề và đi tiếp từ nơi bạn dừng lại." action={admin && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Thêm môn học</button>} />
+    <div className="subject-toolbar"><span className="result-count">{query ? `Kết quả cho “${query}”` : `${subjects.length} môn đang mở`}</span></div>
+    {subjects.length ? <div className="subject-grid subjects-page-grid">{subjects.map((subject, index) => <SubjectCard key={subject.id} subject={subject} index={index} onClick={() => onStart(subject)} />)}</div> : <div className="empty-panel"><Search size={25} /><h3>Chưa tìm thấy môn học</h3><p>Thử từ khóa khác hoặc chờ quản trị viên mở thêm môn mới nhé.</p></div>}
   </>;
 }
 
 function SchedulePage({ lessons, subjects, onStart, onAdd, admin }) {
   const openLessons = lessons.filter((lesson) => lesson.open && subjects.some((subject) => subject.id === lesson.subjectId && subject.open));
-  const closedLessons = lessons.filter((lesson) => !lesson.open || !subjects.some((subject) => subject.id === lesson.subjectId && subject.open));
   return <><PageIntro tag="KẾ HOẠCH ÔN TẬP" title={<>Lịch kiểm tra<span className="period">.</span></>} body="Theo dõi những bài luyện tập và bài kiểm tra đang được mở." action={admin && <button className="primary-button" onClick={onAdd}><Plus size={16} /> Tạo bài mới</button>} />
     <div className="schedule-summary"><div><span className="summary-symbol">✳</span><div><small>ĐANG MỞ</small><strong>{openLessons.length} bài</strong></div></div><div className="summary-copy">Bắt đầu bất cứ lúc nào — không cần chờ đến ngày kiểm tra.</div></div>
     <div className="schedule-layout"><div className="schedule-main"><div className="schedule-title"><div><span className="eyebrow section-eyebrow">CÓ THỂ BẮT ĐẦU NGAY</span><h3>Bài đang mở</h3></div><span className="count-chip">{openLessons.length} bài</span></div>
       {openLessons.length ? <div className="schedule-list">{openLessons.map((lesson) => { const subject = subjects.find((item) => item.id === lesson.subjectId); return <div className="schedule-item" key={lesson.id}><div className={`schedule-subject-icon ${subject?.color || 'blue'}`}><IconFor name={subject?.icon || 'flask'} size={20} /></div><div className="schedule-details">{lesson.imageUrl && <img className="lesson-cover-thumb" src={lesson.imageUrl} alt="" loading="lazy" />}<span className="eyebrow">{subject?.title || 'Môn học'} · {lesson.kind}</span><h3>{lesson.title}</h3><p>{lesson.detail}</p>{(lesson.questions || []).length > 0 && <small>{lesson.questions.length} câu hỏi có lời giải</small>}</div><span className="open-pill"><i /> ĐANG MỞ</span><button className="outline-button" onClick={() => onStart(lesson)}>Bắt đầu <ArrowRight size={15} /></button></div>; })}</div> : <EmptyNotice text="Hiện chưa có bài nào đang mở. Quản trị viên có thể thêm bài mới." />}
-      {closedLessons.length > 0 && <><div className="schedule-title later-title"><div><span className="eyebrow section-eyebrow">LƯU TRỮ</span><h3>Bài tạm đóng</h3></div></div><div className="schedule-list">{closedLessons.map((lesson) => <div className="schedule-item muted-item" key={lesson.id}><div className="schedule-subject-icon gray"><BookOpen size={20} /></div><div className="schedule-details"><span className="eyebrow">{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Môn học'} · {lesson.kind}</span><h3>{lesson.title}</h3><p>{lesson.detail}</p></div><span className="closed-label">Tạm đóng</span></div>)}</div></>}
     </div><aside className="schedule-aside"><span className="aside-sticker">✎</span><span className="eyebrow">GÓC GHI CHÚ</span><h3>Nhịp học<br />của riêng bạn.</h3><p>Hãy chia bài lớn thành những phần nhỏ. Mỗi lần hoàn thành một phần, bạn đã tiến gần hơn đến mục tiêu.</p><div className="aside-rule" /><div className="aside-tip"><span>01</span> Bắt đầu từ chủ đề bạn thấy thú vị.</div><div className="aside-tip"><span>02</span> Làm đều, không cần học dồn.</div></aside></div>
   </>;
 }
@@ -964,8 +983,8 @@ function StatsPage({ subjects, progress, completed, overall, onReset }) {
 }
 
 function AdminPage({
-  subjects, lessons, syncStatus, questionOverrides, questionReports, activeUsers, activeUsersError, onBlockActiveUser, accessPolicy, accessEntries, accessPolicyReady, accessPolicyError, cloudError,
-  onSaveAccessPolicy, onSaveQuestion, onArchiveQuestion, onResolveReport,
+  subjects, lessons, syncStatus, questionOverrides, questionReports, activeUsers, activeUsersError, onSetUserAccess, onDeleteUserHistory, accessPolicy, accessEntries, accessPolicyReady, accessPolicyError, cloudError,
+  onSaveAccessPolicy, onSaveQuestion, onArchiveQuestion, onRestoreQuestion, onResolveReport,
   onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson,
   onToggleSubject, onToggleLesson, onAddSubject, onAddLesson,
 }) {
@@ -988,15 +1007,21 @@ function AdminPage({
           ? 'Chưa có dữ liệu cloud hoặc tài khoản này chưa có quyền quản trị Firestore. Hiện nội dung chỉ nằm trên thiết bị.'
           : 'Đang chạy chế độ localStorage: các tab cùng trình duyệt cập nhật tức thì, nhưng thiết bị/người dùng khác không nhận thay đổi. Cần cấu hình Firestore để bật đồng bộ cloud.';
   const pendingReports = questionReports.filter((report) => report.status === 'open').length;
+  const knownUsersCount = useMemo(() => {
+    const emails = new Set();
+    activeUsers.forEach((entry) => { if (entry?.email) emails.add(String(entry.email).toLowerCase()); });
+    accessEntries.forEach((entry) => { if (entry?.email) emails.add(String(entry.email).toLowerCase()); });
+    return emails.size;
+  }, [activeUsers, accessEntries]);
   return <>
-    <PageIntro tag="KHÔNG GIAN QUẢN LÝ" title={<>Bảng quản trị<span className="period">.</span></>} body="Quản lý môn học, bài học, ngân hàng câu hỏi và báo cáo của người học." action={<div className="admin-status-stack"><span className="admin-secure"><ShieldCheck size={15} /> CHỈ QUẢN TRỊ VIÊN</span><span className={`admin-sync-badge ${syncStatus}`}><i />{statusLabels[syncStatus] || statusLabels.local}</span></div>} />
+    <PageIntro tag="KHÔNG GIAN QUẢN LÝ" title={<>Bảng quản trị<span className="period">.</span></>} body="Quản lý môn học, bài học, ngân hàng câu hỏi, báo cáo và danh sách người dùng." action={<div className="admin-status-stack"><span className="admin-secure"><ShieldCheck size={15} /> CHỈ QUẢN TRỊ VIÊN</span><span className={`admin-sync-badge ${syncStatus}`}><i />{statusLabels[syncStatus] || statusLabels.local}</span></div>} />
     <div className="admin-callout"><span><Settings2 size={17} /></span><div><b>{syncStatus === 'synced' ? 'Đồng bộ trực tiếp đang hoạt động' : 'Trạng thái đồng bộ'}</b><small>{syncMessage} {cloudError && <strong className="admin-cloud-error">{cloudError}</strong>}</small></div></div>
     <div className="admin-tabs admin-tabs-wrap">
       <button className={tab === 'subjects' ? 'active' : ''} onClick={() => setTab('subjects')}>Môn học <span>{subjects.length}</span></button>
       <button className={tab === 'lessons' ? 'active' : ''} onClick={() => setTab('lessons')}>Bài học <span>{lessons.length}</span></button>
       <button className={tab === 'questions' ? 'active' : ''} onClick={() => setTab('questions')}>Câu hỏi & đáp án</button>
       <button className={tab === 'reports' ? 'active' : ''} onClick={() => setTab('reports')}>Báo cáo lỗi <span>{pendingReports}</span></button>
-      <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>Đang hoạt động</button>
+      <button className={tab === 'users' ? 'active' : ''} onClick={() => setTab('users')}>Người dùng <span>{knownUsersCount}</span></button>
       <button className={tab === 'access' ? 'active' : ''} onClick={() => setTab('access')}>Quyền truy cập</button>
     </div>
     <div className="admin-tab-view" ref={adminPanelRef}>
@@ -1008,9 +1033,9 @@ function AdminPage({
       <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">BÀI ĐANG HIỂN THỊ</span><h3>Lịch bài học & kiểm tra</h3></div><button className="primary-button" onClick={onAddLesson}><Plus size={16} /> Tạo bài mới</button></div>
       <div className="admin-list">{lessons.map((lesson) => <div className="admin-row" key={lesson.id}><span className={`admin-row-icon ${subjects.find((item) => item.id === lesson.subjectId)?.color || 'blue'}`}><CalendarDays size={18} /></span><div className="admin-row-main"><strong>{lesson.title}</strong><small>{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Chưa chọn môn'} · {lesson.kind} · {(lesson.questions || []).length} câu</small></div><span className={`status-label ${lesson.open ? 'active' : ''}`}>{lesson.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span><button className={`switch ${lesson.open ? 'on' : ''}`} onClick={() => onToggleLesson(lesson)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditLesson(lesson)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveLesson(lesson)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
     </>}
-    {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage overrides={questionOverrides} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} cloudError={cloudError} /></Suspense>}
+    {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage overrides={questionOverrides} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} onRestoreQuestion={onRestoreQuestion} cloudError={cloudError} /></Suspense>}
     {tab === 'reports' && <QuestionReportsPanel reports={questionReports} onResolve={onResolveReport} />}
-    {tab === 'users' && <ActiveUsersPanel users={activeUsers} entries={accessEntries} loadError={activeUsersError} onBlock={onBlockActiveUser} />}
+    {tab === 'users' && <ActiveUsersPanel users={activeUsers} entries={accessEntries} loadError={activeUsersError} onSetAccess={onSetUserAccess} onDeleteHistory={onDeleteUserHistory} />}
     {tab === 'access' && <AccessControlPanel policy={accessPolicy} entries={accessEntries} ready={accessPolicyReady} loadError={accessPolicyError} onSave={onSaveAccessPolicy} />}
     </div>
     <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Dữ liệu chính đã đồng bộ lên Firestore. Câu hỏi và báo cáo cũng cần Firestore Rules được triển khai.' : 'Thay đổi cục bộ có thể không xuất hiện trên thiết bị khác cho tới khi Firebase/Firestore đã kết nối và báo “Đã đồng bộ”.'}</div>
@@ -1028,40 +1053,157 @@ function isSessionRecent(entry, now = Date.now()) {
   const seen = sessionTimeMs(entry);
   return seen > 0 && now - seen <= 130_000 && seen - now < 30_000;
 }
-function ActiveUsersPanel({ users = [], entries = [], loadError, onBlock }) {
+function formatLastSeen(entry, now = Date.now()) {
+  const seen = sessionTimeMs(entry);
+  if (!seen) return 'Chưa có thời gian truy cập';
+  const diffSec = Math.max(0, Math.floor((now - seen) / 1000));
+  if (diffSec < 15) return 'vừa hoạt động';
+  if (diffSec < 60) return `${diffSec} giây trước`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} giờ trước`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 7) return `${diffDay} ngày trước`;
+  return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(seen));
+}
+function ActiveUsersPanel({ users = [], entries = [], loadError, onSetAccess, onDeleteHistory }) {
   const [now, setNow] = useState(Date.now());
-  const listRef = useRef(null);
-  const [blocking, setBlocking] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [busyKey, setBusyKey] = useState('');
   const [error, setError] = useState('');
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 10_000);
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
   }, []);
-  useEffect(() => {
-    const rows = listRef.current ? Array.from(listRef.current.children) : [];
-    if (!rows.length) return undefined;
-    const entrance = animate(rows, { opacity: [0, 1], x: [12, 0], delay: stagger(35), duration: 320, ease: 'outQuint' });
-    return () => entrance.cancel();
-  }, [users.length]);
-  const activeUsers = users.filter((entry) => isSessionRecent(entry, now)).sort((a, b) => sessionTimeMs(b) - sessionTimeMs(a));
-  const decisions = new Map(entries.map((entry) => [String(entry.email || '').toLowerCase(), entry.decision]));
-  async function block(email) {
-    setBlocking(email); setError('');
-    try { await onBlock(email); }
-    catch (saveError) { setError(saveError.message || 'Không chặn được email.'); }
-    finally { setBlocking(''); }
+
+  const decisionMap = useMemo(
+    () => new Map(entries.map((entry) => [String(entry.email || '').toLowerCase(), entry.decision])),
+    [entries],
+  );
+  const directory = useMemo(() => {
+    const map = new Map();
+    for (const session of users) {
+      const email = String(session?.email || '').trim();
+      if (!email) continue;
+      const key = email.toLowerCase();
+      const prev = map.get(key);
+      if (!prev || sessionTimeMs(session) >= sessionTimeMs(prev)) {
+        map.set(key, {
+          key,
+          email,
+          sessionId: session.id,
+          page: session.page || '',
+          lastSeen: session.lastSeen,
+          online: isSessionRecent(session, now),
+          hasSession: true,
+          decision: decisionMap.get(key) || '',
+        });
+      }
+    }
+    for (const entry of entries) {
+      const email = String(entry?.email || '').trim();
+      if (!email) continue;
+      const key = email.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          email,
+          sessionId: '',
+          page: '',
+          lastSeen: entry.updatedAt || null,
+          online: false,
+          hasSession: false,
+          decision: entry.decision || '',
+        });
+      }
+    }
+    return [...map.values()].sort((a, b) => {
+      if (a.online !== b.online) return a.online ? -1 : 1;
+      return sessionTimeMs(b) - sessionTimeMs(a);
+    });
+  }, [users, entries, decisionMap, now]);
+
+  const onlineCount = directory.filter((item) => item.online).length;
+  const blockedCount = directory.filter((item) => item.decision === 'block').length;
+  const allowedCount = directory.filter((item) => item.decision === 'allow').length;
+  const needle = search.trim().toLowerCase();
+  const visible = directory.filter((item) => {
+    if (needle && !item.email.toLowerCase().includes(needle)) return false;
+    if (statusFilter === 'online') return item.online;
+    if (statusFilter === 'past') return item.hasSession && !item.online;
+    if (statusFilter === 'blocked') return item.decision === 'block';
+    if (statusFilter === 'allowed') return item.decision === 'allow';
+    return true;
+  });
+
+  async function applyDecision(email, decision) {
+    setBusyKey(`${email}:${decision}`); setError('');
+    try { await onSetAccess(email, decision); }
+    catch (saveError) { setError(saveError.message || 'Không cập nhật được trạng thái email.'); }
+    finally { setBusyKey(''); }
   }
+  async function removeHistory(item) {
+    if (!item.sessionId) return;
+    if (!window.confirm(`Xóa email “${item.email}” khỏi lịch sử đã vào? (Không ảnh hưởng danh sách chặn/cho phép nếu đã đặt.)`)) return;
+    setBusyKey(`${item.email}:delete`); setError('');
+    try { await onDeleteHistory(item.sessionId); }
+    catch (removeError) { setError(removeError.message || 'Không xóa được lịch sử email.'); }
+    finally { setBusyKey(''); }
+  }
+
   const pageLabels = { home: 'Trang chủ', practice: 'Đang luyện tập', subjects: 'Đang xem môn học', schedule: 'Đang xem lịch học', stats: 'Đang xem tiến độ', admin: 'Đang ở trang quản trị' };
+  const filters = [
+    { id: 'all', label: 'Tất cả', count: directory.length },
+    { id: 'online', label: 'Đang online', count: onlineCount },
+    { id: 'past', label: 'Đã rời trang', count: directory.filter((u) => u.hasSession && !u.online).length },
+    { id: 'blocked', label: 'Đã chặn', count: blockedCount },
+    { id: 'allowed', label: 'Cho phép', count: allowedCount },
+  ];
+
   return <section className="active-users-panel">
-    <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">TRONG 2 PHÚT GẦN NHẤT</span><h3>{activeUsers.length} tài khoản đang hoạt động</h3></div><span className="active-live-indicator"><i /> CẬP NHẬT TRỰC TIẾP</span></div>
-    <p className="active-users-note">Chỉ hiển thị tài khoản đã đăng nhập và đang mở website. Email chỉ admin đọc được; nút chặn áp dụng ngay cho phiên đang mở khi thiết bị còn kết nối.</p>
+    <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">LƯU VĨNH VIỄN TRÊN FIRESTORE</span><h3>{directory.length} email · {onlineCount} đang online</h3></div><span className="active-live-indicator"><i /> CẬP NHẬT TRỰC TIẾP</span></div>
+    <p className="active-users-note">Mọi tài khoản Google từng đăng nhập đều được giữ lại sau khi thoát trang để bạn dễ tìm kiếm, chặn, bỏ chặn hoặc cấp quyền bất cứ lúc nào.</p>
+    <div className="user-dir-toolbar">
+      <label className="user-dir-search"><Search size={15} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm theo email…" /></label>
+      <div className="user-dir-filters">
+        {filters.map((item) => (
+          <button type="button" key={item.id} className={statusFilter === item.id ? 'active' : ''} onClick={() => setStatusFilter(item.id)}>
+            {item.label} <span>{item.count}</span>
+          </button>
+        ))}
+      </div>
+    </div>
     {loadError && <div className="admin-cloud-error">{loadError}</div>}{error && <div className="auth-error">{error}</div>}
-    {activeUsers.length ? <div className="active-users-list" ref={listRef}>{activeUsers.map((entry) => {
-      const decision = decisions.get(String(entry.email || '').toLowerCase());
-      const isAdminEmail = String(entry.email || '').toLowerCase() === ADMIN_EMAIL;
-      const age = Math.max(0, Math.floor((now - sessionTimeMs(entry)) / 1000));
-      return <article className="active-user-row" key={entry.id}><div className="active-user-dot" /><div className="active-user-info"><b>{entry.email}</b><span>{pageLabels[entry.page] || 'Đang dùng website'} · {age < 10 ? 'vừa hoạt động' : `${age} giây trước`}</span></div>{isAdminEmail ? <span className="active-admin-badge">ADMIN</span> : decision === 'block' ? <span className="active-blocked-badge">ĐÃ CHẶN</span> : <button className="row-action danger active-block-button" disabled={blocking === entry.email} onClick={() => block(entry.email)}>{blocking === entry.email ? 'Đang chặn…' : 'Chặn ngay'}</button>}</article>;
-    })}</div> : <div className="empty-panel"><Activity size={25} /><h3>Chưa có tài khoản hoạt động</h3><p>Danh sách cập nhật khi người học đăng nhập và đang mở website.</p></div>}
+    {visible.length ? <div className="active-users-list">{visible.map((entry) => {
+      const isAdminEmail = entry.key === ADMIN_EMAIL;
+      const isBusy = busyKey.startsWith(`${entry.email}:`);
+      return <article className={`active-user-row ${entry.online ? 'is-online' : 'is-offline'} ${entry.decision === 'block' ? 'is-blocked' : ''}`} key={entry.key}>
+        <div className={`active-user-dot ${entry.online ? 'online' : 'offline'}`} title={entry.online ? 'Đang hoạt động' : 'Ngoại tuyến'} />
+        <div className="active-user-info">
+          <b>{entry.email}</b>
+          <span>
+            {entry.hasSession
+              ? `${pageLabels[entry.page] || 'Đã từng vào website'} · ${formatLastSeen(entry, now)}`
+              : 'Trong danh sách quyền truy cập (chưa ghi nhận phiên đăng nhập)'}
+          </span>
+        </div>
+        <div className="user-row-actions">
+          {isAdminEmail ? <span className="active-admin-badge">ADMIN</span> : <>
+            {entry.decision === 'block' && <span className="active-blocked-badge">ĐÃ CHẶN</span>}
+            {entry.decision === 'allow' && <span className="active-allowed-badge">CHO PHÉP</span>}
+            {entry.decision === 'block'
+              ? <button type="button" className="row-action user-action-btn allow" disabled={isBusy} onClick={() => applyDecision(entry.email, 'clear')}>{isBusy ? 'Đang lưu…' : 'Bỏ chặn'}</button>
+              : <button type="button" className="row-action danger user-action-btn" disabled={isBusy} onClick={() => applyDecision(entry.email, 'block')}>{isBusy ? 'Đang lưu…' : 'Chặn'}</button>}
+            {entry.decision === 'allow'
+              ? <button type="button" className="row-action user-action-btn" disabled={isBusy} onClick={() => applyDecision(entry.email, 'clear')}>Gỡ phép</button>
+              : entry.decision !== 'block' && <button type="button" className="row-action user-action-btn allow" disabled={isBusy} onClick={() => applyDecision(entry.email, 'allow')}>Cho phép</button>}
+            {entry.hasSession && <button type="button" className="row-action danger" disabled={isBusy} title="Xóa khỏi lịch sử đã vào" aria-label={`Xóa lịch sử ${entry.email}`} onClick={() => removeHistory(entry)}><Trash2 size={14} /></button>}
+          </>}
+        </div>
+      </article>;
+    })}</div> : <div className="empty-panel"><Activity size={25} /><h3>Không có email phù hợp</h3><p>{directory.length ? 'Thử đổi từ khóa tìm kiếm hoặc bộ lọc trạng thái.' : 'Danh sách tự động lưu khi người học đăng nhập vào website.'}</p></div>}
   </section>;
 }
 
