@@ -90,15 +90,14 @@
 .shuffle-button{transition:border-color .18s ease,background-color .18s ease,color .18s ease}
 .shuffle-icon-wrap{display:inline-flex;align-items:center;justify-content:center;transform-origin:50% 50%}
 
-/* Thanh lọc dạng câu với pill trượt (Motion layoutId) */
-.practice-types{position:relative}
-.practice-types button{position:relative;isolation:isolate;transition:color .2s ease}
-.practice-types button.active{background:transparent;color:#3d6646}
+/* Thanh lọc dạng câu (CSS thuần GPU — không layoutId/layoutScroll để cuộn mượt trên mobile) */
+.practice-types{position:relative;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
+.practice-types button{position:relative;transition:background-color .16s ease,color .16s ease,box-shadow .16s ease}
+.practice-types button.active{background:#eaf0e8;box-shadow:inset 0 0 0 1px #cfe0cd;color:#3d6646}
 .practice-types button:hover:not(.active){color:#49614c}
-.practice-types button .practice-type-label{position:relative;z-index:1;background:transparent;padding:0;border-radius:0;font:inherit;color:inherit}
-.practice-types button .practice-type-count{position:relative;z-index:1;font:8px var(--mono);color:#939a90;background:#f3f2ec;padding:2px 5px;border-radius:4px;transition:background-color .2s ease,color .2s ease}
+.practice-types button .practice-type-label{background:transparent;padding:0;border-radius:0;font:inherit;color:inherit}
+.practice-types button .practice-type-count{font:8px var(--mono);color:#939a90;background:#f3f2ec;padding:2px 5px;border-radius:4px;transition:background-color .16s ease,color .16s ease}
 .practice-types button.active .practice-type-count{color:#497151;background:#fffefa}
-.practice-type-pill{position:absolute;inset:0;z-index:0;border-radius:6px;background:#eaf0e8;box-shadow:inset 0 0 0 1px #cfe0cd;pointer-events:none}
 
 /* Thanh tiến độ scaleX (GSAP GPU) + lớp đã trả lời + tia sáng */
 .practice-progress-track{position:relative;height:5px;background:#ecebe4}
@@ -113,47 +112,49 @@
 .practice-progress b{display:inline-flex;align-items:center;gap:3px}
 .rail-head small{display:inline-flex;align-items:center;gap:1px}
 
-/* Thanh danh sách câu với vòng active trượt (Motion layoutId) */
-.question-index-grid{position:relative;scroll-behavior:smooth}
-.question-index-grid button{position:relative;isolation:isolate;transition:background-color .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease}
+/* Thanh danh sách câu (CSS active ring + contain để tránh layout recalc trên 136 nút) */
+.question-rail{contain:layout style}
+.question-index-grid{position:relative;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;contain:layout style}
+.question-index-grid button{position:relative;transition:background-color .14s ease,border-color .14s ease,color .14s ease}
 .question-index-grid button:hover:not(.current){border-color:#b8cab7;background:#f4f8f2;color:#4f6b53}
-.question-index-grid button.current,.question-index-grid button.current.correct,.question-index-grid button.current.incorrect{box-shadow:none}
-.rail-active-ring{position:absolute;inset:-1px;z-index:1;border-radius:5px;border:1.5px solid #56825d;box-shadow:0 0 0 1px #56825d24;pointer-events:none}
-.rail-num{position:relative;z-index:2}
+.question-index-grid button.current{border-color:#56825d;box-shadow:0 0 0 1px #56825d33}
+.question-index-grid button.current.correct,.question-index-grid button.current.incorrect{border-color:#56825d;box-shadow:0 0 0 1px #56825d33}
+.rail-num{position:relative}
 
 /* Sân khấu chuyển câu + hạt giấy ấm khi trả lời đúng */
 .question-stage{min-width:0;position:relative;overflow-x:clip}
-.question-panel{position:relative;will-change:transform,opacity;transition:border-color .28s ease,box-shadow .28s ease}
+.question-panel{position:relative;transition:border-color .24s ease,box-shadow .24s ease}
 .question-panel.is-fresh-right{border-color:#b5d2b2;box-shadow:0 8px 24px #638b6718,0 2px 0 #d5e4d2}
 .question-panel.is-fresh-wrong{border-color:#e5c3b2;box-shadow:0 8px 22px #c87b5916,0 2px 0 #eed9cc}
 .spark-burst-layer{position:absolute;width:0;height:0;pointer-events:none;z-index:8;overflow:visible}
-.spark-dot{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%;will-change:transform,opacity}
-.spark-glyph{position:absolute;left:-7px;top:-8px;font-size:13px;line-height:1;font-weight:700;will-change:transform,opacity}
+.spark-dot{position:absolute;left:-3px;top:-3px;width:6px;height:6px;border-radius:50%}
+.spark-glyph{position:absolute;left:-7px;top:-8px;font-size:13px;line-height:1;font-weight:700}
 
 /* Lựa chọn trắc nghiệm & icon trạng thái */
-.answer-option{position:relative;transition:border-color .18s ease,background-color .18s ease,opacity .25s ease,box-shadow .18s ease}
-.answer-option .option-letter{transition:transform .24s cubic-bezier(.34,1.56,.64,1),background-color .2s ease,color .2s ease}
-.answer-option .option-copy{transition:transform .2s cubic-bezier(.22,1,.36,1)}
-.answer-option:hover:not(:disabled){border-color:#88aa88;background:#f5f9f2;box-shadow:0 3px 12px #3c5f3f0e}
-.answer-option:hover:not(:disabled) .option-letter{background:#e4efe1;color:#416748;transform:scale(1.06) rotate(-4deg)}
-.answer-option:hover:not(:disabled) .option-copy{transform:translateX(2px)}
+.answer-option{position:relative;transition:border-color .16s ease,background-color .16s ease,opacity .22s ease,transform .12s ease}
+.answer-option .option-letter{transition:transform .22s cubic-bezier(.34,1.56,.64,1),background-color .18s ease,color .18s ease}
+.answer-option .option-copy{transition:transform .18s cubic-bezier(.22,1,.36,1)}
+@media(hover:hover) and (pointer:fine){
+  .answer-option:hover:not(:disabled){border-color:#88aa88;background:#f5f9f2;box-shadow:0 3px 12px #3c5f3f0e}
+  .answer-option:hover:not(:disabled) .option-letter{background:#e4efe1;color:#416748;transform:scale(1.06) rotate(-4deg)}
+  .answer-option:hover:not(:disabled) .option-copy{transform:translateX(2px)}
+}
+.answer-option:active:not(:disabled){transform:scale(.988)}
 .answer-option.right{box-shadow:0 2px 10px #6e96701a}
 .answer-option.wrong{box-shadow:0 2px 10px #c97d5d16}
 .option-state-icon{flex:none;display:grid;place-items:center;margin-top:3px}
 .option-state-icon.is-right{color:#508054}
 .option-state-icon.is-wrong{color:#c47252}
 
-/* Câu Đúng – Sai với pill trượt + vạch đánh dấu đã chọn */
-.statement-card{transition:border-color .22s ease,background-color .22s ease,box-shadow .22s ease}
+/* Câu Đúng – Sai với active state CSS thuần (không layoutId để tránh đo layout khi chọn) */
+.statement-card{transition:border-color .18s ease,background-color .18s ease}
 .statement-card.has-draft{border-color:#d3e1d0;box-shadow:inset 3px 0 #89a88a}
-.tf-choices button{position:relative;isolation:isolate;transition:color .18s ease,border-color .18s ease,background-color .18s ease}
-.tf-choices button>span{position:relative;z-index:1}
+.tf-choices button{position:relative;transition:color .14s ease,border-color .14s ease,background-color .14s ease,transform .1s ease}
 .tf-choices button:hover:not(:disabled):not(.chosen){border-color:#b8cab7;background:#f6faf4;color:#4f6b53}
-.tf-choices button.chosen{background:transparent;border-color:transparent;color:#3f6b47}
-.tf-choice-pill{position:absolute;inset:-1px;z-index:0;border-radius:5px;background:#e6f0e3;border:1px solid #8dae8f;pointer-events:none}
-.statement-card.wrong .tf-choices button.chosen{color:#9c523c}
-.statement-card.wrong .tf-choice-pill{background:#fbebe2;border-color:#d79e83}
-.statement-explanation-shell,.answer-feedback-shell,.sample-answer-shell{overflow:hidden}
+.tf-choices button.chosen{background:#e6f0e3;border-color:#8dae8f;color:#3f6b47}
+.tf-choices button:active:not(:disabled){transform:scale(.96)}
+.statement-card.wrong .tf-choices button.chosen{background:#fbebe2;border-color:#d79e83;color:#9c523c}
+.statement-explanation-shell,.answer-feedback-shell,.sample-answer-shell{overflow:visible}
 .statement-explanation{margin-top:0}
 .answer-feedback-shell>.answer-feedback{margin-top:0}
 .answer-feedback-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -311,3 +312,44 @@
   .figure-lightbox-body{padding:12px}
   .restart-modal{padding:24px 18px 18px}
 }
+
+/* ===== Tối ưu phản hồi chạm & 60fps trên điện thoại / thiết bị cảm ứng ===== */
+button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.question-nav-controls button:active:not(:disabled),
+.check-answer-button:active:not(:disabled),
+.restart-button:active:not(:disabled),
+.shuffle-button:active:not(:disabled),
+.self-rate button:active:not(:disabled),
+.question-index-grid button:active,
+.complete-actions button:active{transform:scale(.965)}
+.question-nav-controls button,.check-answer-button,.restart-button,.shuffle-button,.self-rate button,.complete-actions button{transition:background-color .14s ease,border-color .14s ease,color .14s ease,transform .1s ease}
+
+@media(max-width:850px),(hover:none),(pointer:coarse){
+  /* Bỏ nền chấm lặp full-screen để trình duyệt không rasterize lại toàn viewport khi cuộn */
+  body{background-image:none}
+  .hero-card:before{display:none}
+
+  /* Tắt overflow:hidden full-page để giảm compositor clipping layer trên iOS/Android */
+  .main-area{overflow:visible;overflow-x:clip}
+
+  /* Bỏ backdrop-filter blur (tác nhân số 1 gây tụt FPS khi mở modal / lightbox trên điện thoại) */
+  .modal-backdrop{backdrop-filter:none;-webkit-backdrop-filter:none;background:#1e2922c9}
+  .qa-editor-backdrop{backdrop-filter:none;-webkit-backdrop-filter:none;background:#1b261fd6}
+  .figure-lightbox-backdrop{backdrop-filter:none;-webkit-backdrop-filter:none;background:#162019e6}
+
+  /* Bỏ will-change & preserve-3d thường trực để tiết kiệm VRAM & giảm layer thrashing */
+  .hero-art,.subject-card{will-change:auto;transform-style:flat}
+
+  /* Tắt animation chấm nhấp nháy vô hạn khi đứng yên */
+  .notification-button i,.live-dot{animation:none}
+
+  /* Nhẹ bóng đổ & nền ô vuông khi cuộn danh sách dài */
+  .fig-paper{background-image:none}
+  .question-visual,.fig-paper,.bio-figure,.uploaded-question-image,.practice-complete-banner,.question-panel{box-shadow:none}
+  .question-panel.is-fresh-right{box-shadow:0 0 0 1px #b5d2b2}
+  .question-panel.is-fresh-wrong{box-shadow:0 0 0 1px #e5c3b2}
+
+  /* Không giữ hover lift dính lại trên màn hình cảm ứng */
+  .figure-zoom-surface:hover{transform:none}
+}
+
