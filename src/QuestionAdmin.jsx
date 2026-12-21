@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Archive, BookOpen, Check, CheckCircle2, ChevronDown, CircleHelp, FileQuestion, ImagePlus, Info, Pencil, Plus, Search, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
+import { Archive, BookOpen, Check, CheckCircle2, ChevronDown, CircleHelp, Eye, EyeOff, FileQuestion, ImagePlus, Info, Pencil, Plus, Search, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import bank from './data/questionBank.json';
 
 const subjectNames = { biology: 'Sinh học', physics: 'Vật lý', chemistry: 'Hóa học' };
 const typeNames = { mcq: 'Trắc nghiệm', truefalse: 'Đúng / Sai', short: 'Trả lời ngắn' };
 const subjectColors = { biology: 'sage', physics: 'blue', chemistry: 'coral' };
-const emptyQuestion = () => ({ id: '', subject: 'biology', type: 'mcq', topic: '', topicKey: '', number: 1, prompt: '', options: ['', ''], answer: 0, statements: [], items: [], sampleAnswer: '', maxChoices: 0, explanation: '', rawHtml: false, figure: null, imageUrl: '', imageFile: null, clearImage: false });
+const emptyQuestion = () => ({ id: '', subject: 'biology', type: 'mcq', topic: '', topicKey: '', number: 1, prompt: '', options: ['', ''], answer: 0, statements: [], items: [], sampleAnswer: '', maxChoices: 0, explanation: '', rawHtml: false, deleted: false, figure: null, imageUrl: '', imageFile: null, clearImage: false });
 
 function toForm(question) {
   const base = emptyQuestion();
@@ -26,27 +26,32 @@ function answerSummary(question) {
   return question.sampleAnswer || (question.items?.length ? `${question.answer ?? 0} ý đúng` : 'Chưa thiết lập đáp án');
 }
 
-export default function QuestionAdminPage({ overrides = [], onSaveQuestion, onArchiveQuestion, cloudError = '' }) {
+export default function QuestionAdminPage({ overrides = [], onSaveQuestion, onArchiveQuestion, onRestoreQuestion, cloudError = '' }) {
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [togglingId, setTogglingId] = useState('');
   const [error, setError] = useState('');
   const overrideMap = useMemo(() => new Map(overrides.map((question) => [question.id, question])), [overrides]);
   const questions = useMemo(() => {
-    const merged = new Map(bank.questions.map((question) => [question.id, question]));
+    const merged = new Map(bank.questions.map((question) => [question.id, { ...question, deleted: false }]));
     for (const override of overrides) {
-      if (override.deleted) merged.delete(override.id);
-      else merged.set(override.id, { ...merged.get(override.id), ...override });
+      const base = merged.get(override.id);
+      merged.set(override.id, { ...(base || {}), ...override, deleted: Boolean(override.deleted) });
     }
     return [...merged.values()];
   }, [overrides]);
+  const closedCount = useMemo(() => questions.filter((question) => question.deleted).length, [questions]);
+  const activeCount = questions.length - closedCount;
   const filtered = questions.filter((question) => {
     const matchesSubject = subjectFilter === 'all' || question.subject === subjectFilter;
     const matchesType = typeFilter === 'all' || question.type === typeFilter;
+    const matchesStatus = statusFilter === 'all' || (statusFilter === 'closed' ? question.deleted : !question.deleted);
     const matchesText = `${question.topic || ''} ${question.prompt || ''} ${question.id}`.toLowerCase().includes(search.toLowerCase());
-    return matchesSubject && matchesType && matchesText;
+    return matchesSubject && matchesType && matchesStatus && matchesText;
   });
 
   async function save(form) {
@@ -58,6 +63,7 @@ export default function QuestionAdminPage({ overrides = [], onSaveQuestion, onAr
       topicKey: form.topicKey.trim() || form.topic.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'),
       number: Math.max(1, Number(form.number) || 1), prompt,
       explanation: form.explanation.trim(), rawHtml: Boolean(form.rawHtml),
+      deleted: Boolean(form.deleted),
       figure: form.clearImage ? null : form.figure || null,
     };
     if (form.type === 'mcq') {
@@ -87,24 +93,39 @@ export default function QuestionAdminPage({ overrides = [], onSaveQuestion, onAr
     finally { setSaving(false); }
   }
   async function archive(question) {
-    if (!window.confirm(`Ẩn câu “${plain(question.prompt).slice(0, 90)}…” khỏi kho luyện tập?`)) return;
+    if (!window.confirm(`Tạm đóng câu “${plain(question.prompt).slice(0, 90)}…”? Câu này sẽ ẩn hoàn toàn khỏi website cho tới khi bạn bật lại.`)) return;
     setError('');
+    setTogglingId(question.id);
     try { await onArchiveQuestion(question); }
-    catch (archiveError) { setError(archiveError.message || 'Không thể ẩn câu hỏi.'); }
+    catch (archiveError) { setError(archiveError.message || 'Không thể tạm đóng câu hỏi.'); }
+    finally { setTogglingId(''); }
+  }
+  async function restore(question) {
+    setError('');
+    setTogglingId(question.id);
+    try {
+      if (onRestoreQuestion) await onRestoreQuestion(question);
+      else await onSaveQuestion({ ...question, deleted: false });
+    } catch (restoreError) {
+      setError(restoreError.message || 'Không thể bật lại câu hỏi.');
+    } finally {
+      setTogglingId('');
+    }
   }
 
   return <section className="question-admin-v2">
-    <header className="qa-hero"><div className="qa-hero-copy"><span className="qa-kicker"><BookOpen size={13}/> NGÂN HÀNG HỌC TẬP</span><h2>Câu hỏi & đáp án</h2><p>Chỉnh sửa nội dung một cách rõ ràng. Thay đổi sẽ đồng bộ tới người học khi Firebase đã kết nối.</p></div><button className="qa-primary" onClick={() => { setError(''); setEditing(emptyQuestion()); }}><Plus size={17}/> Tạo câu hỏi</button></header>
-    <div className="qa-stat-grid"><div className="qa-stat"><span>TỔNG CÂU HỎI</span><b>{questions.length}</b><small>trong kho hiện tại</small></div><div className="qa-stat"><span>ĐÃ TÙY CHỈNH</span><b>{[...overrideMap.values()].filter((item) => !item.deleted).length}</b><small>thay đổi trên Firestore</small></div><div className="qa-stat"><span>ĐANG HIỂN THỊ</span><b>{filtered.length}</b><small>theo bộ lọc hiện tại</small></div><div className="qa-sync-card"><ShieldCheck size={18}/><div><b>{cloudError ? 'Cần kiểm tra kết nối' : 'Nội dung công khai'}</b><small>{cloudError || 'Câu hỏi đã lưu sẽ được dùng chung trên các thiết bị.'}</small></div></div></div>
+    <header className="qa-hero"><div className="qa-hero-copy"><span className="qa-kicker"><BookOpen size={13}/> NGÂN HÀNG HỌC TẬP</span><h2>Câu hỏi & đáp án</h2><p>Câu tạm đóng sẽ bị ẩn khỏi người học cho tới khi bạn bật lại tại đây.</p></div><button className="qa-primary" onClick={() => { setError(''); setEditing(emptyQuestion()); }}><Plus size={17}/> Tạo câu hỏi</button></header>
+    <div className="qa-stat-grid"><div className="qa-stat"><span>ĐANG HIỂN THỊ</span><b>{activeCount}</b><small>người học đang thấy</small></div><div className="qa-stat"><span>TẠM ĐÓNG</span><b>{closedCount}</b><small>ẩn trên website</small></div><div className="qa-stat"><span>ĐÃ TÙY CHỈNH</span><b>{[...overrideMap.values()].filter((item) => !item.deleted).length}</b><small>thay đổi trên Firestore</small></div><div className="qa-sync-card"><ShieldCheck size={18}/><div><b>{cloudError ? 'Cần kiểm tra kết nối' : 'Nội dung công khai'}</b><small>{cloudError || 'Câu hỏi đã lưu sẽ được dùng chung trên các thiết bị.'}</small></div></div></div>
     {(error || cloudError) && <div className={`qa-alert ${error ? 'danger' : 'warning'}`}><CircleHelp size={17}/><div><b>{error ? 'Chưa hoàn tất thao tác' : 'Chưa đọc được dữ liệu đồng bộ'}</b><p>{error || cloudError}</p></div></div>}
-    <div className="qa-toolbar"><label className="qa-search"><Search size={17}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm câu hỏi, chuyên đề hoặc mã…"/><kbd>⌕</kbd></label><label className="qa-filter"><span>MÔN</span><select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="all">Tất cả môn</option>{Object.entries(subjectNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown size={14}/></label><label className="qa-filter"><span>DẠNG CÂU</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="all">Tất cả dạng</option>{Object.entries(typeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown size={14}/></label></div>
+    <div className="qa-toolbar"><label className="qa-search"><Search size={17}/><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tìm câu hỏi, chuyên đề hoặc mã…"/><kbd>⌕</kbd></label><label className="qa-filter"><span>TRẠNG THÁI</span><select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="all">Tất cả ({questions.length})</option><option value="active">Đang mở ({activeCount})</option><option value="closed">Tạm đóng ({closedCount})</option></select><ChevronDown size={14}/></label><label className="qa-filter"><span>MÔN</span><select value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)}><option value="all">Tất cả môn</option>{Object.entries(subjectNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown size={14}/></label><label className="qa-filter"><span>DẠNG CÂU</span><select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)}><option value="all">Tất cả dạng</option>{Object.entries(typeNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select><ChevronDown size={14}/></label></div>
     <div className="qa-list-heading"><div><span className="qa-kicker">DANH SÁCH CÂU HỎI</span><h3>{filtered.length} kết quả</h3></div><span>Sắp xếp theo thứ tự trong bộ câu hỏi</span></div>
     {filtered.length ? <div className="qa-question-list">{filtered.map((question) => {
       const edited = overrideMap.has(question.id);
-      return <article className="qa-question-card" key={question.id}>
-        <div className={`qa-subject-mark ${subjectColors[question.subject] || 'blue'}`}><FileQuestion size={19}/></div>
-        <div className="qa-question-content"><div className="qa-meta"><span>{subjectNames[question.subject] || question.subject}</span><i>·</i><span>{typeNames[question.type] || question.type}</span><i>·</i><span>{question.topic || 'Chưa phân loại'}</span>{edited && <b className="qa-edited-tag"><Check size={11}/> ĐÃ SỬA</b>}</div><h4><span>Câu {question.number || '—'}.</span> {plain(question.prompt).slice(0, 240)}{plain(question.prompt).length > 240 ? '…' : ''}</h4><div className="qa-answer"><CheckCircle2 size={14}/><span><b>Đáp án:</b> {plain(answerSummary(question)).slice(0, 180)}</span></div></div>
-        <div className="qa-card-actions"><button className="qa-edit-button" onClick={() => { setError(''); setEditing(toForm(question)); }}><Pencil size={13}/><span>Sửa đáp án</span></button><button className="qa-icon-button" onClick={() => archive(question)} title="Ẩn khỏi kho" aria-label="Ẩn khỏi kho"><Archive size={16}/></button></div>
+      const isClosed = Boolean(question.deleted);
+      return <article className={`qa-question-card ${isClosed ? 'is-closed' : ''}`} key={question.id}>
+        <div className={`qa-subject-mark ${isClosed ? 'gray' : (subjectColors[question.subject] || 'blue')}`}><FileQuestion size={19}/></div>
+        <div className="qa-question-content"><div className="qa-meta"><span>{subjectNames[question.subject] || question.subject}</span><i>·</i><span>{typeNames[question.type] || question.type}</span><i>·</i><span>{question.topic || 'Chưa phân loại'}</span>{isClosed ? <b className="qa-closed-tag"><EyeOff size={11}/> TẠM ĐÓNG</b> : edited && <b className="qa-edited-tag"><Check size={11}/> ĐÃ SỬA</b>}</div><h4><span>Câu {question.number || '—'}.</span> {plain(question.prompt).slice(0, 240)}{plain(question.prompt).length > 240 ? '…' : ''}</h4><div className="qa-answer"><CheckCircle2 size={14}/><span><b>Đáp án:</b> {plain(answerSummary(question)).slice(0, 180)}</span></div></div>
+        <div className="qa-card-actions"><button className="qa-edit-button" onClick={() => { setError(''); setEditing(toForm(question)); }}><Pencil size={13}/><span>Sửa đáp án</span></button>{isClosed ? <button className="qa-restore-button" disabled={togglingId === question.id} onClick={() => restore(question)} title="Bật lại câu hỏi lên website"><Eye size={14}/><span>{togglingId === question.id ? 'Đang bật…' : 'Bật lại'}</span></button> : <button className="qa-icon-button" disabled={togglingId === question.id} onClick={() => archive(question)} title="Tạm đóng (ẩn khỏi website)" aria-label="Tạm đóng (ẩn khỏi website)"><Archive size={16}/></button>}</div>
       </article>;
     })}</div> : <div className="qa-empty"><Search size={24}/><h3>Không có kết quả phù hợp</h3><p>Thử đổi từ khóa hoặc bộ lọc môn học.</p></div>}
     {editing && <QuestionEditor question={editing} saving={saving} error={error} onClose={() => !saving && setEditing(null)} onSave={save}/>}
@@ -130,6 +151,7 @@ function QuestionEditor({ question, saving, error, onClose, onSave }) {
         </section>
         <section className="qa-editor-section"><div className="qa-section-title"><span className="qa-section-number">03</span><div><h3>Giải thích chung</h3><p>Giúp người học hiểu vì sao đáp án đúng.</p></div></div><label className="qa-field"><span>Lời giải</span><textarea rows="4" value={form.explanation || ''} onChange={(event) => update('explanation', event.target.value)} placeholder="Nhập giải thích, công thức hoặc kiến thức liên quan…"/></label></section>
         <section className="qa-editor-section"><div className="qa-section-title"><span className="qa-section-number">04</span><div><h3>Hình minh họa</h3><p>Ảnh hiển thị cùng câu hỏi; tối đa 5 MB.</p></div></div><ImagePicker form={form} onChange={update}/></section>
+        <div className="qa-items-title qa-visibility-row"><div><b>Hiển thị trên website</b><small>{form.deleted ? 'Đang tạm đóng — học sinh không nhìn thấy câu này.' : 'Đang mở — hiển thị bình thường trong khu vực Luyện tập.'}</small></div><button type="button" className="qa-toggle" aria-pressed={!form.deleted} onClick={() => update('deleted', !form.deleted)}><span/></button></div>
         <details className="qa-advanced"><summary><Info size={15}/> Tùy chọn nâng cao: nội dung HTML</summary><label><input type="checkbox" checked={form.rawHtml} onChange={(event) => update('rawHtml', event.target.checked)}/> Render prompt/đáp án như HTML tin cậy</label><p>Chỉ bật với nội dung do quản trị viên kiểm soát. HTML không đáng tin cậy có thể gây rủi ro bảo mật.</p></details>
         {error && <div className="qa-alert danger qa-editor-error"><CircleHelp size={17}/><div><b>Không lưu được câu hỏi</b><p>{error}</p></div></div>}
       </div><aside className="qa-preview"><div className="qa-preview-card"><span className="qa-kicker"><Info size={12}/> XEM TRƯỚC</span><span className={`qa-preview-subject ${subjectColors[form.subject] || 'blue'}`}>{subjectNames[form.subject]} · {typeNames[form.type]}</span><h3>{plain(form.prompt) || 'Nội dung câu hỏi sẽ hiện ở đây'}</h3><div className="qa-preview-answer"><CheckCircle2 size={16}/><div><small>ĐÁP ÁN THAM KHẢO</small><b>{plain(correctAnswer) || 'Chưa nhập đáp án'}</b></div></div>{form.figure?.kind === 'image' && <img src={form.figure.url} alt="Hình minh họa câu hỏi"/>}</div><div className="qa-preview-tip"><ShieldCheck size={16}/><p>Kiểm tra kỹ đáp án và lời giải trước khi lưu. Nội dung mới sẽ áp dụng trên các thiết bị khi Firestore đồng bộ.</p></div></aside></div>
