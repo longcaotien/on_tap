@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, Flag, ListChecks, LockKeyhole, Shuffle, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ExternalLink, Filter, Flag, ListChecks, LockKeyhole, Maximize2, RotateCcw, Shuffle, Sparkles, X } from 'lucide-react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import katex from 'katex';
 import 'katex/contrib/mhchem';
@@ -13,12 +13,15 @@ import {
   checkPopSpring,
   choicePillSpring,
   drawerVariants,
+  lightboxBackdropMotion,
+  lightboxCardMotion,
   modalCardMotion,
   noticeBannerVariants,
   playMcqOutcome,
   playQuestionContentStagger,
   playRailButtonPulse,
   playRailRefreshWave,
+  playResetWave,
   playSelfRateFeedback,
   playShortItemsOutcome,
   playShuffleWave,
@@ -59,12 +62,109 @@ function RichText({ value = '', raw = false, className = '' }) {
   })}</span>;
 }
 
-function QuestionFigure({ figure }) {
-  if (!figure) return null;
-  if (figure.kind === 'image' && figure.url) return <figure className="study-figure uploaded-question-image"><img src={figure.url} alt={figure.alt || 'Hình minh họa câu hỏi'} loading="lazy" /><figcaption>{figure.caption || ''}</figcaption></figure>;
-  if (figure.kind === 'biology') return <div className="study-figure bio-figure" dangerouslySetInnerHTML={{ __html: figure.html }} />;
-  if (figure.kind === 'chemistry') return <ChemFigure id={figure.id} />;
+function renderFigureNode(figure, { compact = false, correct = false } = {}) {
+  if (figure.kind === 'image' && figure.url) {
+    return (
+      <figure className={`study-figure uploaded-question-image ${compact ? 'is-compact' : ''}`}>
+        <img src={figure.url} alt={figure.alt || 'Hình minh họa câu hỏi'} loading="lazy" decoding="async" />
+        {figure.caption && <figcaption>{figure.caption}</figcaption>}
+      </figure>
+    );
+  }
+  if (figure.kind === 'biology') {
+    return <div className={`study-figure bio-figure ${compact ? 'is-compact' : ''}`} dangerouslySetInnerHTML={{ __html: figure.html }} />;
+  }
+  if (figure.kind === 'chemistry') {
+    return <ChemFigure id={figure.id} compact={compact} correct={correct} />;
+  }
   return <PhysicsFigure visual={figure.id} />;
+}
+
+function getZoomFrameClass(figure, compact) {
+  if (compact) return 'figure-zoom-frame--compact';
+  if (figure.kind === 'chemistry') {
+    if (figure.id?.startsWith?.('graph:')) return 'figure-zoom-frame--compact';
+    return ['q76', 'diol', 'benzene', 'n2', 'nh3', 'hbond'].includes(figure.id)
+      ? 'figure-zoom-frame--small'
+      : 'figure-zoom-frame--diagram';
+  }
+  if (figure.kind === 'physics') {
+    if (figure.id === 'spectrum') return 'figure-zoom-frame--spectrum';
+    if (figure.id === 'rover') return 'figure-zoom-frame--rover';
+    return 'figure-zoom-frame--graph';
+  }
+  return 'figure-zoom-frame--media';
+}
+
+function QuestionFigure({ figure, compact = false, correct = false, onZoom }) {
+  if (!figure) return null;
+  const content = renderFigureNode(figure, { compact, correct });
+  if (!onZoom) return content;
+  return (
+    <div className={`figure-zoom-frame ${getZoomFrameClass(figure, compact)}`}>
+      <div
+        className="figure-zoom-surface"
+        role="button"
+        tabIndex={0}
+        aria-label="Nhấn để phóng to hình minh họa"
+        onClick={() => onZoom(figure)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onZoom(figure);
+          }
+        }}
+      >
+        {content}
+        <span className="figure-zoom-hint" aria-hidden="true">
+          <Maximize2 size={11} />
+          <span>Phóng to</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function FigureLightbox({ figure, onClose }) {
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose]);
+
+  return (
+    <motion.div
+      className="figure-lightbox-backdrop"
+      variants={lightboxBackdropMotion}
+      initial="initial"
+      animate="animate"
+      exit="exit"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Xem hình minh họa phóng to"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
+      <motion.div className="figure-lightbox-card" variants={lightboxCardMotion}>
+        <div className="figure-lightbox-head">
+          <span className="eyebrow">HÌNH MINH HỌA · PHÓNG TO</span>
+          <button type="button" className="modal-close" aria-label="Đóng hình phóng to" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+        <div className="figure-lightbox-body">
+          {renderFigureNode(figure, { compact: false, correct: Boolean(figure.id?.startsWith?.('graph:')) })}
+        </div>
+        <p className="figure-lightbox-tip">Nhấn ra ngoài hoặc phím Esc để đóng</p>
+      </motion.div>
+    </motion.div>
+  );
 }
 
 function QuestionCard({
@@ -79,6 +179,7 @@ function QuestionCard({
   isReported,
   latestOutcome,
   onOpenReport,
+  onZoomFigure,
   onChooseMcq,
   onSelectTf,
   onCheckTf,
@@ -115,6 +216,7 @@ function QuestionCard({
   }, [latestOutcome, item.id]);
 
   const allTfChosen = item.type === 'truefalse' && !item.statements.some((_, i) => tfDraft[`${item.id}:${i}`] === undefined);
+  const hasFigureOptions = item.type === 'mcq' && item.options.some((option) => typeof option === 'string' && option.startsWith('@'));
 
   return (
     <motion.article
@@ -148,10 +250,10 @@ function QuestionCard({
         <span className="stem-number">Câu {item.number}.</span> <RichText value={item.prompt} raw={item.rawHtml} />
       </div>
 
-      <QuestionFigure figure={item.figure} />
+      <QuestionFigure figure={item.figure} onZoom={onZoomFigure} />
 
       {item.type === 'mcq' && (
-        <div className="answer-options">
+        <div className={`answer-options ${hasFigureOptions ? 'answer-options--figures' : ''}`}>
           {item.options.map((option, i) => {
             const selected = itemResponse?.selected === i;
             const right = i === item.answer;
@@ -351,7 +453,14 @@ function QuestionCard({
               </div>
               {item.type === 'short' && item.items?.length > 0 && <span>Đáp án: {item.answer}</span>}
               {item.explanation && <div><b>Giải thích</b><RichText value={item.explanation} raw={item.rawHtml} /></div>}
-              {item.explanationFigure && <QuestionFigure figure={item.explanationFigure} />}
+              {item.explanationFigure && (
+                <QuestionFigure
+                  figure={item.explanationFigure}
+                  compact
+                  correct={Boolean(item.explanationFigure.id?.startsWith?.('graph:'))}
+                  onZoom={onZoomFigure}
+                />
+              )}
             </div>
           </motion.div>
         )}
@@ -400,6 +509,10 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(0);
   const [shuffleKey, setShuffleKey] = useState(0);
+  const [resetKey, setResetKey] = useState(0);
+  const [restartOpen, setRestartOpen] = useState(false);
+  const [resetNotice, setResetNotice] = useState('');
+  const [zoomFigure, setZoomFigure] = useState(null);
   const [progressPulse, setProgressPulse] = useState(0);
   const [latestOutcome, setLatestOutcome] = useState(null);
   const [answers, setAnswers] = useState({});
@@ -410,6 +523,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const scopeRef = useRef(null);
   const railGridRef = useRef(null);
   const shuffleIconRef = useRef(null);
+  const resetIconRef = useRef(null);
   const posBarRef = useRef(null);
   const ansBarRef = useRef(null);
   const sheenRef = useRef(null);
@@ -421,6 +535,11 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const topicNames = [...new Set(subjectQuestions.map((q) => q.topic))];
   const filtered = useMemo(() => subjectQuestions.filter((q) => (kind === 'all' || q.type === kind) && (topic === 'all' || q.topic === topic)), [subject, kind, topic]);
   const answered = filtered.filter((q) => answers[q.id]?.checked || answers[q.id]?.selfRated).length;
+  const correctCount = filtered.filter((q) => (answers[q.id]?.checked || answers[q.id]?.selfRated) && answers[q.id]?.correct).length;
+  const totalAnswered = Object.values(answers).filter((entry) => entry?.checked || entry?.selfRated).length;
+  const isAllDone = filtered.length > 0 && answered === filtered.length;
+  const accuracy = filtered.length ? Math.round((correctCount / filtered.length) * 100) : 0;
+  const canRestart = answered > 0 || index > 0 || customOrder !== null;
   const countByType = Object.fromEntries(['mcq', 'truefalse', 'short'].map((t) => [t, subjectQuestions.filter((q) => q.type === t).length]));
 
   const ordered = customOrder ? customOrder.map((id) => filtered.find((q) => q.id === id)).filter(Boolean) : filtered;
@@ -432,7 +551,13 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
 
   usePracticeEntrance(scopeRef, availableSubjects.length > 0);
   useProgressBarMotion(posBarRef, ansBarRef, sheenRef, positionRatio, answeredRatio, progressPulse);
-  useRailAutoScroll(railGridRef, index, `${filterSignature}:${shuffleKey}`);
+  useRailAutoScroll(railGridRef, index, `${filterSignature}:${shuffleKey}:${resetKey}`);
+
+  useEffect(() => {
+    if (!resetNotice) return undefined;
+    const timer = window.setTimeout(() => setResetNotice(''), 2600);
+    return () => window.clearTimeout(timer);
+  }, [resetNotice]);
 
   useEffect(() => {
     if (prevFilterSignatureRef.current === filterSignature) return undefined;
@@ -517,6 +642,69 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     recordOutcome({ id: item.id, kind: 'short-rate', correct: understood, railIndex: index });
   }
 
+  function performRestart(scope = 'filtered', { shuffleAfter = false } = {}) {
+    if (scope === 'all') {
+      setAnswers({});
+      setTfDraft({});
+    } else {
+      const targetIds = new Set(filtered.map((q) => q.id));
+      setAnswers((prev) => {
+        const next = {};
+        for (const [id, entry] of Object.entries(prev)) {
+          if (!targetIds.has(id)) next[id] = entry;
+        }
+        return next;
+      });
+      setTfDraft((prev) => {
+        const next = {};
+        for (const [key, val] of Object.entries(prev)) {
+          const sep = key.lastIndexOf(':');
+          const questionId = sep >= 0 ? key.slice(0, sep) : key;
+          if (!targetIds.has(questionId)) next[key] = val;
+        }
+        return next;
+      });
+    }
+
+    if (shuffleAfter) {
+      const reordered = [...filtered];
+      for (let i = reordered.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [reordered[i], reordered[j]] = [reordered[j], reordered[i]];
+      }
+      setCustomOrder(reordered.map((q) => q.id));
+      setShuffleKey((k) => k + 1);
+      playShuffleWave(railGridRef.current, shuffleIconRef.current);
+    } else {
+      setCustomOrder(null);
+      playResetWave(railGridRef.current, resetIconRef.current);
+    }
+
+    setDirection(0);
+    setIndex(0);
+    setShortDraft('');
+    setLatestOutcome(null);
+    setRestartOpen(false);
+    setResetKey((k) => k + 1);
+    setProgressPulse((k) => k + 1);
+    setResetNotice(
+      shuffleAfter
+        ? 'Đã làm lại và xáo trộn thứ tự — bắt đầu từ câu 1.'
+        : scope === 'all'
+          ? 'Đã xóa toàn bộ bài làm — bắt đầu lại từ câu 1.'
+          : 'Đã đặt lại bộ câu hiện tại — bắt đầu từ câu 1.',
+    );
+  }
+
+  function handleRestartClick() {
+    if (!canRestart) return;
+    if (answered === 0) {
+      performRestart('filtered');
+      return;
+    }
+    setRestartOpen(true);
+  }
+
   function randomize() {
     // stable seeded order stored on this session; a refresh returns to the source order
     const reordered = [...filtered];
@@ -573,7 +761,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     if (next) onSubjectChange?.(next);
   }, [availableSubjects, subject, onSubjectChange]);
 
-  const cardKey = item ? `${shuffleKey}-${item.id}` : 'empty';
+  const cardKey = item ? `${shuffleKey}-${resetKey}-${item.id}` : 'empty';
 
   return (
     <section className="practice-page" ref={scopeRef}>
@@ -632,9 +820,21 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
             </select>
             <ChevronDown size={15} />
           </label>
-          <motion.button type="button" className="shuffle-button" whileTap={{ scale: 0.95 }} onClick={randomize}>
-            <span className="shuffle-icon-wrap" ref={shuffleIconRef}><Shuffle size={15} /></span> Xáo trộn
-          </motion.button>
+          <div className="practice-actions">
+            <motion.button
+              type="button"
+              className="restart-button"
+              disabled={!canRestart}
+              whileTap={canRestart ? { scale: 0.95 } : undefined}
+              onClick={handleRestartClick}
+              title="Xóa bài làm hiện tại và quay về câu 1"
+            >
+              <span className="restart-icon-wrap" ref={resetIconRef}><RotateCcw size={14} /></span> Làm lại từ đầu
+            </motion.button>
+            <motion.button type="button" className="shuffle-button" whileTap={{ scale: 0.95 }} onClick={randomize}>
+              <span className="shuffle-icon-wrap" ref={shuffleIconRef}><Shuffle size={15} /></span> Xáo trộn
+            </motion.button>
+          </div>
         </div>
 
         <LayoutGroup id="practice-types">
@@ -665,6 +865,58 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
           </div>
         </div>
 
+        <AnimatePresence initial={false}>
+          {resetNotice && (
+            <motion.div
+              key="reset-notice"
+              className="practice-inline-notice-shell"
+              variants={noticeBannerVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+            >
+              <div className="practice-inline-notice" role="status">
+                <Check size={14} />
+                <span>{resetNotice}</span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence initial={false}>
+          {isAllDone && (
+            <motion.div
+              key="complete-banner"
+              className="practice-complete-shell"
+              variants={noticeBannerVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+            >
+              <div className="practice-complete-banner" role="status">
+                <div className="complete-score-ring" style={{ '--score': `${accuracy}%` }}>
+                  <span>{accuracy}%</span>
+                </div>
+                <div className="complete-copy">
+                  <b>Hoàn thành bộ câu hỏi!</b>
+                  <p>
+                    Bạn trả lời đúng <strong>{correctCount}/{filtered.length}</strong> câu trong {meta.name}
+                    {topic !== 'all' ? ` · ${topic}` : ''}. Bạn có thể xem lại lời giải bên dưới hoặc bắt đầu lại từ đầu.
+                  </p>
+                </div>
+                <div className="complete-actions">
+                  <motion.button type="button" className="outline-button" whileTap={{ scale: 0.96 }} onClick={() => performRestart('filtered', { shuffleAfter: true })}>
+                    <Shuffle size={14} /> Xáo trộn & làm lại
+                  </motion.button>
+                  <motion.button type="button" className="primary-button" whileTap={{ scale: 0.96 }} onClick={() => setRestartOpen(true)}>
+                    <RotateCcw size={14} /> Làm lại từ đầu
+                  </motion.button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {!item ? (
           <div className="practice-empty">
             <ListChecks size={27} />
@@ -678,7 +930,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
                 <span>DANH SÁCH CÂU</span>
                 <small><RollingValue value={answered} direction={1} />/{filtered.length} đã làm</small>
               </div>
-              <LayoutGroup id={`rail-${filterSignature}-${shuffleKey}`}>
+              <LayoutGroup id={`rail-${filterSignature}-${shuffleKey}-${resetKey}`}>
                 <motion.div layoutScroll className="question-index-grid" ref={railGridRef}>
                   {ordered.map((q, i) => {
                     const qAns = answers[q.id];
@@ -724,6 +976,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
                   isReported={Boolean(reportedIds[item.id])}
                   latestOutcome={latestOutcome}
                   onOpenReport={() => { setReportError(''); setReportReason('Sai đáp án'); setReportOpen(true); }}
+                  onZoomFigure={setZoomFigure}
                   onChooseMcq={chooseMcq}
                   onSelectTf={(key, val) => setTfDraft((prev) => ({ ...prev, [key]: val }))}
                   onCheckTf={checkTf}
@@ -794,6 +1047,55 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
               </motion.form>
             </motion.div>
           )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {restartOpen && (
+            <motion.div
+              key="restart-backdrop"
+              className="modal-backdrop practice-modal-backdrop"
+              variants={backdropMotion}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              onMouseDown={(event) => event.target === event.currentTarget && setRestartOpen(false)}
+            >
+              <motion.div
+                className="restart-modal modal-card practice-modal-card"
+                variants={modalCardMotion}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="restart-modal-title"
+              >
+                <button type="button" className="modal-close" aria-label="Đóng" onClick={() => setRestartOpen(false)}><X size={18} /></button>
+                <div className="restart-modal-mark"><RotateCcw size={21} /></div>
+                <span className="eyebrow">XÁC NHẬN ĐẶT LẠI</span>
+                <h2 id="restart-modal-title">Làm lại từ đầu?</h2>
+                <p>
+                  Xóa <b>{answered}/{filtered.length}</b> câu đã trả lời trong bộ câu hiện tại
+                  ({meta.name}{topic !== 'all' ? ` · ${topic}` : ''}{kind !== 'all' ? ` · ${typeNames[kind]}` : ''}) và quay về câu 1.
+                </p>
+                <div className="restart-modal-actions">
+                  <button type="button" className="cancel-button" onClick={() => setRestartOpen(false)}>Hủy</button>
+                  <button type="button" className="outline-button" onClick={() => performRestart('filtered', { shuffleAfter: true })}>
+                    <Shuffle size={14} /> Xáo trộn & làm lại
+                  </button>
+                  <button type="button" className="primary-button" onClick={() => performRestart('filtered')}>
+                    <RotateCcw size={14} /> Làm lại bộ này
+                  </button>
+                </div>
+                {totalAnswered > answered && (
+                  <button type="button" className="restart-all-link" onClick={() => performRestart('all')}>
+                    Hoặc xóa toàn bộ {totalAnswered} câu đã làm ở tất cả môn & chuyên đề
+                  </button>
+                )}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {zoomFigure && <FigureLightbox key="figure-lightbox" figure={zoomFigure} onClose={() => setZoomFigure(null)} />}
         </AnimatePresence>
 
         <div className="practice-origin"><Filter size={14} /> Câu hỏi, đáp án và lời giải được đồng bộ khi máy chủ được cấu hình; tiến độ luyện tập lưu trên thiết bị này.</div>

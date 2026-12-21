@@ -32,6 +32,7 @@ function WaveDistanceVisual() {
         <span>HÌNH 8.1</span>
         <span>Li độ theo quãng đường</span>
       </div>
+      <div className="visual-body">
       <svg viewBox="0 0 760 290" role="img" aria-label="Đồ thị li độ theo quãng đường, biên độ 5 xentimét và bước sóng 50 xentimét">
         <defs>
           <marker id="distance-arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
@@ -54,6 +55,7 @@ function WaveDistanceVisual() {
         <line className="direction-arrow" x1="340" y1="41" x2="620" y2="41" markerEnd="url(#distance-arrow)" />
         <text className="graph-direction" x="480" y="28" textAnchor="middle">Hướng truyền sóng</text>
       </svg>
+      </div>
       <figcaption>Hai đỉnh liên tiếp cách nhau một bước sóng.</figcaption>
     </figure>
   );
@@ -72,6 +74,7 @@ function WaveTimeVisual() {
         <span>HÌNH 8.2</span>
         <span>Li độ theo thời gian</span>
       </div>
+      <div className="visual-body">
       <svg viewBox="0 0 760 280" role="img" aria-label="Đồ thị li độ theo thời gian, biên độ 5 xentimét và chu kì 1 giây">
         <defs>
           <marker id="time-arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
@@ -92,6 +95,7 @@ function WaveTimeVisual() {
         <text className="graph-axis-title" x="26" y="34">Li độ (cm)</text>
         <text className="graph-axis-title" x="610" y="239">Thời gian (s)</text>
       </svg>
+      </div>
       <figcaption>Một chu kì hoàn chỉnh ứng với khoảng thời gian từ 0 đến 1 giây.</figcaption>
     </figure>
   );
@@ -123,6 +127,7 @@ function RoverVisual() {
   return (
     <figure className="question-visual rover-visual">
       <div className="visual-heading"><span>LIÊN LẠC KHÔNG GIAN</span><span>Sóng vô tuyến</span></div>
+      <div className="visual-body">
       <svg viewBox="0 0 720 300" role="img" aria-label="Minh họa xe tự hành khám phá bề mặt Sao Hỏa">
         <defs>
           <linearGradient id="mars-sky" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#d6aa82" /><stop offset="1" stopColor="#f0c28d" /></linearGradient>
@@ -151,6 +156,7 @@ function RoverVisual() {
         </g>
         <path d="M414 67c48-44 115-46 174-20" fill="none" stroke="#fff2d2" strokeWidth="2" strokeDasharray="5 8" opacity=".8" />
       </svg>
+      </div>
       <figcaption>Tín hiệu điều khiển được gửi qua khoảng không gian giữa Trái Đất và Sao Hỏa.</figcaption>
     </figure>
   );

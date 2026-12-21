@@ -110,7 +110,7 @@ function Graph({ kind, correct }: { kind: string; correct?: boolean }) {
   const right = x0 + w;
   const top = y0 - h;
   return (
-    <svg viewBox="0 0 146 116" className="h-auto w-full max-w-[13rem]" role="img" aria-label={`Đồ thị ${kind}`}>
+    <svg viewBox="0 0 146 116" className="chem-graph-svg" role="img" aria-label={`Đồ thị ${kind}`}>
       <defs>
         <marker id={`ar-${id}`} markerWidth="7" markerHeight="7" refX="5.5" refY="3.5" orient="auto">
           <path d="M0 0 L7 3.5 L0 7 z" fill="#334155" />
@@ -147,7 +147,7 @@ const ATOM_COLOR: Record<string, string> = { C: "#334155", H: "#64748b", O: "#dc
 function Mol({ atoms, bonds, w, h, extra, under }: { atoms: Atom[]; bonds: Bond[]; w: number; h: number; extra?: ReactNode; under?: ReactNode }) {
   const get = (id: string) => atoms.find((a) => a.id === id)!;
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
+    <svg viewBox={`0 0 ${w} ${h}`} className="chem-svg chem-svg--mol">
       {under}
       {bonds.map(([ai, bi, order = 1, style], i) => {
         const A = get(ai);
@@ -370,7 +370,7 @@ function JarShape({ x, fill, children, label }: { x: number; fill: string; child
 
 function Candle() {
   return (
-    <svg viewBox="0 0 470 300" className="mx-auto h-auto w-full max-w-[26rem]">
+    <svg viewBox="0 0 470 300" className="chem-svg chem-svg--medium">
       <defs>
         <radialGradient id="flame" cx="50%" cy="70%" r="60%">
           <stop offset="0" stopColor="#fef08a" />
@@ -413,7 +413,7 @@ function Candle() {
 function Fountain() {
   const flask = "M248 190 L248 152 A66 66 0 1 1 272 152 L272 190 Z";
   return (
-    <svg viewBox="0 0 520 350" className="mx-auto h-auto w-full max-w-[26rem]">
+    <svg viewBox="0 0 520 350" className="chem-svg chem-svg--medium">
       <defs>
         <clipPath id="fl-clip">
           <path d={flask} />
@@ -482,7 +482,7 @@ function Fish({ x, y, r = 0 }: { x: number; y: number; r?: number }) {
 function Eutro() {
   const blobs = [215, 245, 280, 315, 350, 385, 420, 455, 490];
   return (
-    <svg viewBox="0 0 560 310" className="mx-auto h-auto w-full max-w-[27rem]">
+    <svg viewBox="0 0 560 310" className="chem-svg chem-svg--wide">
       <defs>
         <linearGradient id="eu-sky" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#bae6fd" />
@@ -555,7 +555,7 @@ function Dry() {
   const grains: [number, number][] = [];
   for (let r = 0; r < 4; r++) for (let c = 0; c < 9; c++) grains.push([92 + c * 11 + (r % 2) * 5, 232 - r * 11]);
   return (
-    <svg viewBox="0 0 560 330" className="mx-auto h-auto w-full max-w-[27rem]">
+    <svg viewBox="0 0 560 330" className="chem-svg chem-svg--wide">
       <defs>
         <marker id="dr-ah" markerWidth="9" markerHeight="9" refX="4" refY="4.5" orient="auto">
           <path d="M0 0 L9 4.5 L0 9z" fill="#ea580c" />
@@ -606,9 +606,9 @@ export function Figure({ id, compact = false, correct = false }: { id: string; c
   if (id.startsWith("graph:")) {
     const kind = id.split(":")[1];
     return (
-      <span className={`flex flex-col items-center gap-1 ${correct ? "mt-3" : ""}`}>
+      <span className={`chem-graph-option ${correct ? "is-correct" : ""}`}>
         <Graph kind={kind} correct={correct} />
-        {correct && <span className="text-xs font-semibold text-emerald-700">Đồ thị đúng: {kind}</span>}
+        {correct && <span className="chem-graph-correct-label">Đồ thị đúng: {kind}</span>}
       </span>
     );
   }
@@ -616,10 +616,10 @@ export function Figure({ id, compact = false, correct = false }: { id: string; c
   if (!f) return null;
   const small = ["q76", "diol", "benzene", "n2", "nh3", "hbond"].includes(id);
   return (
-    <figure className={`fig-paper mx-auto rounded-xl border border-teal-200 p-2.5 sm:rounded-2xl sm:p-4 ${small ? "max-w-sm" : "max-w-2xl"} ${compact ? "" : "my-3"}`}>
+    <figure className={`fig-paper ${small ? "fig-paper--small" : "fig-paper--diagram"} ${compact ? "fig-paper--compact" : ""}`}>
       {f.node}
-      <figcaption className="mt-1 text-center text-xs font-medium text-slate-500">
-        {f.caption} <span className="text-teal-600">· vẽ lại bằng SVG</span>
+      <figcaption>
+        {f.caption} <span className="fig-paper-badge">· SVG</span>
       </figcaption>
     </figure>
   );
