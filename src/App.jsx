@@ -15,12 +15,12 @@ const QuestionAdminPage = lazy(() => import('./QuestionAdmin.jsx'));
 
 const subjectDefaults = [
   { id: 'bio', title: 'Sinh học', subtitle: 'Sinh học 11 · BioMaster', color: 'sage', icon: 'leaf', label: 'BIOLOGY', chapters: '5 chuyên đề', lessons: 136, description: 'Quang hợp, hô hấp, tiêu hóa và hệ tuần hoàn.', url: 'https://longcaotien.github.io/on_tap_sinh_hoc/', open: true, source: 'longcaotien/on_tap_sinh_hoc' },
-  { id: 'physics', title: 'Vật lý', subtitle: 'Vật lý 11 · Sóng & Ánh sáng', color: 'blue', icon: 'atom', label: 'PHYSICS', chapters: '8 chủ đề', lessons: 40, description: 'Sóng cơ, sóng điện từ và các dạng bài tập.', url: 'https://longcaotien.github.io/on_tn_ly/', open: true, source: 'longcaotien/on_tn_ly' },
+  { id: 'physics', title: 'Vật lý', subtitle: 'Vật lý 11 · Cuối kỳ I (2026–2027)', color: 'blue', icon: 'atom', label: 'PHYSICS', chapters: '6 chuyên đề', lessons: 91, description: 'Dao động điều hòa, sóng cơ, sóng điện từ & giao thoa (75 TN · 16 Đ/S).', url: 'https://longcaotien.github.io/on_tn_ly/', open: true, source: 'longcaotien/on_tn_ly' },
   { id: 'chem', title: 'Hóa học', subtitle: 'Hóa học 11 · Học kỳ I', color: 'coral', icon: 'flask', label: 'CHEMISTRY', chapters: 'Theo chuyên đề', lessons: 90, description: 'Trắc nghiệm và đúng – sai, có giải thích chi tiết.', url: 'https://longcaotien.github.io/on_tap_hh/', open: true, source: 'longcaotien/on_tap_hh' },
 ];
 const seedLessons = [
   { id: 'lesson-bio', subjectId: 'bio', title: 'Hệ tuần hoàn ở động vật', detail: 'Bài 10 · Ôn tập trọng tâm', kind: 'Bài học', open: true },
-  { id: 'lesson-phys', subjectId: 'physics', title: 'Sóng cơ & thông số sóng', detail: 'Chương Sóng · 32 câu trắc nghiệm', kind: 'Luyện tập', open: true },
+  { id: 'lesson-phys', subjectId: 'physics', title: 'Ôn tập Cuối kỳ 1 · Vật lý 11', detail: 'Dao động & Sóng · 75 câu trắc nghiệm · 16 đúng/sai', kind: 'Bài kiểm tra', open: true },
   { id: 'lesson-chem', subjectId: 'chem', title: 'Hóa học 11 · Học kỳ I', detail: '80 câu trắc nghiệm · 10 câu đúng/sai', kind: 'Bài kiểm tra', open: true },
 ];
 const SUBJECTS_KEY = 'ontap-hub-subjects-v1';
@@ -40,8 +40,20 @@ function normalizeRecords(value, fallback, requiredFields) {
   if (!Array.isArray(value)) return fallback;
   return value.filter((item) => item && typeof item === 'object' && !Array.isArray(item) && requiredFields.every((field) => typeof item[field] === 'string'));
 }
-function normalizeSubjects(value) { return normalizeRecords(value, subjectDefaults, ['id', 'title']); }
-function normalizeLessons(value) { return normalizeRecords(value, seedLessons, ['id', 'subjectId', 'title']); }
+function normalizeSubjects(value) {
+  return normalizeRecords(value, subjectDefaults, ['id', 'title']).map((item) => (
+    item.id === 'physics' && item.subtitle === 'Vật lý 11 · Sóng & Ánh sáng' && Number(item.lessons) === 40
+      ? { ...item, ...subjectDefaults[1], open: item.open ?? true }
+      : item
+  ));
+}
+function normalizeLessons(value) {
+  return normalizeRecords(value, seedLessons, ['id', 'subjectId', 'title']).map((item) => (
+    item.id === 'lesson-phys' && item.title === 'Sóng cơ & thông số sóng' && item.detail === 'Chương Sóng · 32 câu trắc nghiệm'
+      ? { ...item, ...seedLessons[1], open: item.open ?? true }
+      : item
+  ));
+}
 function normalizeProgress(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
 function hasGoogleLogin(user) {
   return Boolean(user?.email && user.emailVerified && user.providerData?.some((provider) => provider.providerId === 'google.com'));
@@ -853,7 +865,7 @@ function App() {
       <div className="sidebar-label">KHÔNG GIAN HỌC</div>
       <nav className="main-nav">
         <NavButton icon={<LayoutDashboard />} label="Tổng quan" selected={page === 'home'} onClick={() => goTo('home')} />
-        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={openPracticeHub} count={266} />
+        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={openPracticeHub} count={317} />
         <NavButton icon={<BookOpen />} label="Môn học" selected={page === 'subjects'} onClick={() => goTo('subjects')} count={subjects.length} />
         <NavButton icon={<CalendarDays />} label="Lịch kiểm tra" selected={page === 'schedule'} onClick={() => goTo('schedule')} />
         <NavButton icon={<Activity />} label="Tiến độ học" selected={page === 'stats'} onClick={() => goTo('stats')} />
@@ -892,7 +904,7 @@ function App() {
         </motion.div>
         </AnimatePresence>
       </div>
-      <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 266 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
+      <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 317 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
     {modal === 'login' && <LoginModal onClose={() => setModal('')} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} />}
     {modal === 'subject' && <SubjectModal subject={editing} onClose={() => { setModal(''); setEditing(null); }} onSave={saveSubject} />}

@@ -14,10 +14,10 @@ Mở URL Vite hiển thị trong terminal. Tạo bản dựng kiểm tra bằng 
 ## Các trang được tích hợp
 
 - Sinh học 11 · BioMaster: <https://longcaotien.github.io/on_tap_sinh_hoc/> (5 bài, 136 câu)
-- Vật lý 11 · Sóng & Ánh sáng: <https://longcaotien.github.io/on_tn_ly/> (40 câu)
+- Vật lý 11 · Cuối kỳ I (2026–2027): <https://longcaotien.github.io/on_tn_ly/> (75 câu trắc nghiệm và 16 câu đúng/sai, tổng 91 câu)
 - Hóa học 11 · Học kỳ I: <https://longcaotien.github.io/on_tap_hh/> (80 câu trắc nghiệm và 10 câu đúng/sai)
 
-Trang **Luyện tập** chứa 266 câu: 203 trắc nghiệm, 41 câu đúng/sai và 22 câu trả lời ngắn. Có bộ lọc môn/chuyên đề/loại câu, chấm đáp án và lời giải ngay trong ứng dụng. Người học có thể báo lỗi từng câu ngay trên website; khi cấu hình Realtime Database, báo cáo được lưu tại đó để quản trị viên xem xét (Firestore là phương án dự phòng). Liên kết tới các trang nguồn chỉ để tham khảo hoặc đối chiếu; hoạt động làm bài mặc định diễn ra ngay tại đây.
+Trang **Luyện tập** chứa 317 câu: 246 trắc nghiệm, 49 câu đúng/sai và 22 câu trả lời ngắn. Có bộ lọc môn/chuyên đề/loại câu, chấm đáp án và lời giải ngay trong ứng dụng. Người học có thể báo lỗi từng câu ngay trên website; khi cấu hình Realtime Database, báo cáo được lưu tại đó để quản trị viên xem xét (Firestore là phương án dự phòng). Liên kết tới các trang nguồn chỉ để tham khảo hoặc đối chiếu; hoạt động làm bài mặc định diễn ra ngay tại đây.
 
 Dữ liệu đóng gói ở `src/data/questionBank.json`, ảnh Sinh học ở `public/images/biology/`; hình SVG cho Hóa học và Vật lý nằm trong `src/integrated/`. Kiểm tra số lượng và cấu trúc dữ liệu bằng `npm run test:data`.
 
