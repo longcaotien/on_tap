@@ -118,6 +118,18 @@ export const modalCardMotion = {
   exit: { opacity: 0, y: 8, scale: 0.97, transition: { duration: 0.14, ease: PRACTICE_EXIT_EASE } },
 };
 
+export const lightboxBackdropMotion = {
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: { duration: 0.2 } },
+  exit: { opacity: 0, transition: { duration: 0.16 } },
+};
+
+export const lightboxCardMotion = {
+  initial: { opacity: 0, scale: 0.92, y: 12 },
+  animate: { opacity: 1, scale: 1, y: 0, transition: { type: 'spring', stiffness: 400, damping: 32, mass: 0.85 } },
+  exit: { opacity: 0, scale: 0.95, y: 8, transition: { duration: 0.15, ease: PRACTICE_EXIT_EASE } },
+};
+
 /** Số/nhãn lật dọc mượt khi chuyển câu hoặc tăng bộ đếm. */
 export function RollingValue({ value, direction = 1, className = '' }) {
   return (
@@ -478,6 +490,39 @@ export function playShuffleWave(gridEl, iconEl) {
           duration: 0.3,
           stagger: { each: 0.012, from: 'random' },
           ease: 'back.out(1.8)',
+          overwrite: 'auto',
+          clearProps: 'transform,opacity,visibility',
+        },
+      );
+      cleanups.push(() => wave.kill());
+    }
+  }
+  return () => cleanups.forEach((fn) => fn());
+}
+
+/** Hiệu ứng đặt lại bài làm: xoay ngược icon và lướt nhẹ thanh danh sách câu. */
+export function playResetWave(gridEl, iconEl) {
+  const cleanups = [];
+  if (iconEl) {
+    const spin = gsap.fromTo(
+      iconEl,
+      { rotation: 0 },
+      { rotation: -360, duration: 0.52, ease: 'power3.out', overwrite: 'auto', clearProps: 'rotation' },
+    );
+    cleanups.push(() => spin.kill());
+  }
+  if (gridEl) {
+    const subset = Array.from(gridEl.querySelectorAll('button')).slice(0, 40);
+    if (subset.length) {
+      const wave = gsap.fromTo(
+        subset,
+        { scale: 0.84, autoAlpha: 0.4 },
+        {
+          scale: 1,
+          autoAlpha: 1,
+          duration: 0.28,
+          stagger: 0.011,
+          ease: 'back.out(1.6)',
           overwrite: 'auto',
           clearProps: 'transform,opacity,visibility',
         },

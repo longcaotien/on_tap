@@ -172,3 +172,142 @@
 /* Tắt animation CSS tĩnh cho modal báo lỗi vì Motion đã điều khiển cả mở/đóng */
 .practice-modal-backdrop,.practice-modal-card{animation:none}
 @media(max-width:620px){.practice-types button .practice-type-count{font-size:7px;padding:2px 4px}}
+
+/* ===== Nút Làm lại từ đầu, thông báo hoàn thành & modal xác nhận ===== */
+.practice-actions{display:inline-flex;align-items:center;gap:7px;margin-left:auto;flex-shrink:0}
+.practice-actions .shuffle-button{margin-left:0}
+.restart-button{display:inline-flex;align-items:center;gap:6px;border:1px solid #e5e5dc;background:#fffefa;color:#727e72;border-radius:6px;padding:10px 11px;font-size:8px;font-weight:600;white-space:nowrap;transition:border-color .18s ease,background-color .18s ease,color .18s ease,opacity .18s ease}
+.restart-button:hover:not(:disabled){border-color:#debfb1;background:#fdf4ef;color:#9d5840}
+.restart-button:disabled{opacity:.45;cursor:not-allowed}
+.restart-icon-wrap{display:inline-flex;align-items:center;justify-content:center;transform-origin:50% 50%}
+
+.practice-inline-notice-shell,.practice-complete-shell{overflow:hidden;display:flow-root}
+.practice-inline-notice{display:inline-flex;align-items:center;gap:7px;margin:0 0 12px;padding:8px 12px;border:1px solid #d2e3cf;border-radius:8px;background:#edf5ea;color:#416d47;font-size:9px;font-weight:600}
+.practice-inline-notice svg{color:#568a5c;flex:none}
+
+.practice-complete-banner{display:flex;align-items:center;gap:14px;margin:0 0 14px;padding:13px 16px;border:1px solid #cfe0cc;border-radius:11px;background:linear-gradient(135deg,#eef5eb,#f7f9f1);color:#35523b;box-shadow:0 3px 14px #567d5a14}
+.complete-score-ring{--score:0%;width:48px;height:48px;flex:none;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#5e8d64 var(--score),#dbe6d8 0);position:relative}
+.complete-score-ring:before{content:'';position:absolute;inset:5px;border-radius:50%;background:#f2f7ef}
+.complete-score-ring span{position:relative;z-index:1;font:700 10px var(--mono);color:#3f6c46}
+.complete-copy{flex:1;min-width:0}
+.complete-copy b{display:block;font:600 14px var(--serif);color:#2f4c35}
+.complete-copy p{margin:3px 0 0;font-size:8.5px;line-height:1.55;color:#667b67}
+.complete-copy strong{color:#35633e}
+.complete-actions{display:flex;align-items:center;gap:7px;flex-shrink:0}
+
+.restart-modal{width:min(100%,420px);padding:28px 26px 22px;text-align:center}
+.restart-modal-mark{width:46px;height:46px;margin:0 auto 14px;border-radius:14px;display:grid;place-items:center;background:#faece5;color:#b8684b;border:1px solid #eed7ca}
+.restart-modal h2{margin:8px 0 8px;font:600 24px/1.1 var(--serif);letter-spacing:-.5px;color:#344238}
+.restart-modal>p{margin:0 0 18px;font-size:9.5px;line-height:1.65;color:#748075}
+.restart-modal>p b{color:#3d6544}
+.restart-modal-actions{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+.restart-all-link{margin:14px auto 0;display:inline-flex;border:0;background:none;padding:4px 6px;color:#a0644e;font-size:8px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.restart-all-link:hover{color:#844933}
+
+/* ===== Tối ưu hiển thị hình ảnh & minh họa (Vật lý · Hóa học · Sinh học) ===== */
+.question-visual{width:100%;max-width:560px;margin:0 auto;border:1px solid #e1e3d8;border-radius:11px;background:#f8f7f2;overflow:hidden;box-shadow:0 2px 10px #2b382d08}
+.question-visual .visual-heading{padding:9px 13px 0;font-size:7.5px}
+.question-visual .visual-body{padding:9px 12px 6px;display:flex;justify-content:center;align-items:center}
+.question-visual .visual-body svg{display:block;width:100%;height:auto;max-height:235px;margin:0 auto}
+.question-visual figcaption{padding:2px 13px 10px;text-align:center;color:#747f78;font-size:8px;line-height:1.5}
+.rover-visual{max-width:540px}
+.rover-visual .visual-body svg{margin-top:0;max-height:215px;border-radius:8px;overflow:hidden}
+.graph-visual{max-width:580px}
+.graph-visual .visual-body svg{max-height:235px}
+.spectrum-visual{max-width:600px;padding-bottom:10px}
+.spectrum-visual .spectrum-row{margin:10px 12px 0;border-radius:6px;overflow:hidden}
+.spectrum-visual .spectrum-scale{margin:9px 12px 4px}
+.spectrum-visual figcaption{padding:2px 12px 0}
+
+/* Hóa học: thay thế các class Tailwind không tồn tại bằng kích thước gọn gàng */
+.fig-paper{width:100%;max-width:480px;margin:0 auto;padding:10px 12px;border:1px solid #d5e4db;border-radius:11px;background-color:#fff;background-image:linear-gradient(#71906a10 1px,transparent 1px),linear-gradient(90deg,#71906a10 1px,transparent 1px);background-size:16px 16px;box-shadow:0 2px 10px #2b382d08}
+.fig-paper--small{max-width:340px}
+.fig-paper--small svg{max-height:205px}
+.fig-paper--diagram{max-width:440px}
+.fig-paper--diagram svg{max-height:245px}
+.fig-paper--compact{max-width:330px;padding:8px 10px}
+.fig-paper figcaption{margin-top:7px;text-align:center;color:#6f7d73;font-size:8px;line-height:1.45}
+.fig-paper-badge{color:#508074;font:600 7px var(--mono);letter-spacing:.03em}
+.chem-svg{display:block;width:100%;height:auto;margin:0 auto}
+.chem-svg--mol{max-width:310px}
+.chem-svg--medium{max-width:370px}
+.chem-svg--wide{max-width:400px}
+.chem-graph-option{display:flex;flex-direction:column;align-items:center;gap:4px;width:100%}
+.chem-graph-svg{display:block;width:100%;max-width:176px;height:auto;margin:0 auto}
+.chem-graph-correct-label{font:700 8px var(--mono);color:#3c7548;letter-spacing:.03em}
+
+/* Lưới 2x2 gọn gàng cho câu trắc nghiệm chọn hình (ví dụ chem-1) */
+.answer-options--figures{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.answer-options--figures .answer-option{flex-direction:column;align-items:center;text-align:center;padding:10px 10px 9px;gap:6px}
+.answer-options--figures .answer-option .option-letter{align-self:flex-start;margin-top:0}
+.answer-options--figures .answer-option .option-copy{width:100%;display:flex;justify-content:center}
+.answer-options--figures .answer-option .option-state-icon{position:absolute;top:9px;right:10px;margin-top:0}
+
+/* Sinh học: chuẩn hóa layout & giới hạn chiều cao giữ nguyên tỉ lệ gốc */
+.bio-figure{width:100%;max-width:540px;margin:0 auto;padding:10px 12px;border-color:#dbe5d8;border-radius:11px;box-shadow:0 2px 10px #2b382d08}
+.bio-figure>div{display:flex;flex-direction:column;align-items:center;gap:8px;max-width:100%;margin:0 auto;text-align:center}
+.bio-figure>div>div{font:600 8px/1.4 var(--mono);letter-spacing:.06em;color:#546c56;text-transform:uppercase;margin:0}
+.bio-figure i[class*="fa-"]{display:none}
+.bio-figure img{display:block;max-width:100%!important;max-height:250px;height:auto!important;margin:0 auto;object-fit:contain;border-radius:7px;background:#fff;padding:3px}
+.bio-figure svg{display:block;width:100%;max-width:420px;max-height:240px;height:auto;margin:0 auto}
+
+/* Ảnh tải lên & hình trong giải thích */
+.uploaded-question-image{width:100%;max-width:540px;margin:0 auto;padding:10px;border-radius:11px;box-shadow:0 2px 10px #2b382d08}
+.uploaded-question-image img{display:block;width:auto;max-width:100%;max-height:280px;height:auto;margin:0 auto;object-fit:contain;border-radius:7px}
+.uploaded-question-image figcaption{margin-top:7px;text-align:center;color:#7a847b;font-size:8px}
+.study-figure.is-compact,.uploaded-question-image.is-compact,.bio-figure.is-compact{max-width:360px;padding:7px 9px}
+.study-figure.is-compact img,.bio-figure.is-compact img{max-height:190px}
+.answer-feedback .figure-zoom-frame{margin:6px auto 2px}
+.answer-feedback .question-visual,.answer-feedback .fig-paper,.answer-feedback .bio-figure{max-width:360px}
+
+/* Khung click phóng to hình ảnh (không đè lên nhãn/caption) */
+.figure-zoom-frame{display:flex;justify-content:center;margin:10px auto 14px;width:100%}
+.figure-zoom-surface{position:relative;width:100%;max-width:540px;cursor:zoom-in;border-radius:11px;transition:transform .22s cubic-bezier(.22,1,.36,1)}
+.figure-zoom-frame--small .figure-zoom-surface{max-width:340px}
+.figure-zoom-frame--diagram .figure-zoom-surface{max-width:440px}
+.figure-zoom-frame--rover .figure-zoom-surface{max-width:540px}
+.figure-zoom-frame--graph .figure-zoom-surface{max-width:580px}
+.figure-zoom-frame--spectrum .figure-zoom-surface{max-width:600px}
+.figure-zoom-frame--media .figure-zoom-surface{max-width:540px}
+.figure-zoom-frame--compact .figure-zoom-surface{max-width:360px}
+.figure-zoom-surface:hover{transform:translateY(-1px)}
+.figure-zoom-surface:hover .question-visual,.figure-zoom-surface:hover .fig-paper,.figure-zoom-surface:hover .study-figure{border-color:#9ab69a;box-shadow:0 6px 20px #3a5d3d14}
+.figure-zoom-surface:focus-visible{outline:3px solid #7c9d7e66;outline-offset:3px}
+.figure-zoom-surface .question-visual,.figure-zoom-surface .fig-paper,.figure-zoom-surface .study-figure{margin:0 auto;transition:border-color .2s ease,box-shadow .2s ease}
+.figure-zoom-hint{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;width:100%;margin-top:5px;padding-right:4px;font:500 7.5px var(--mono);letter-spacing:.03em;color:#869487;opacity:.75;transition:opacity .2s ease,color .2s ease}
+.figure-zoom-surface:hover .figure-zoom-hint{opacity:1;color:#476d4c}
+
+/* Lightbox xem hình phóng to */
+.figure-lightbox-backdrop{position:fixed;inset:0;z-index:95;display:grid;place-items:center;padding:18px;background:#1c2820d9;backdrop-filter:blur(5px)}
+.figure-lightbox-card{width:min(94vw,940px);max-height:calc(100dvh - 36px);display:flex;flex-direction:column;overflow:hidden;border:1px solid #e2e4da;border-radius:14px;background:#fbfaf6;box-shadow:0 24px 90px #0f191266}
+.figure-lightbox-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;border-bottom:1px solid #eceae2;background:#fffefa}
+.figure-lightbox-head .modal-close{position:static;flex:none}
+.figure-lightbox-body{flex:1;min-height:0;overflow:auto;padding:18px 20px;display:grid;place-items:center;background:#f5f3ec}
+.figure-lightbox-body .question-visual,.figure-lightbox-body .fig-paper,.figure-lightbox-body .bio-figure,.figure-lightbox-body .uploaded-question-image{max-width:min(100%,860px);width:100%;margin:0 auto;box-shadow:0 4px 18px #26362812}
+.figure-lightbox-body .fig-paper--small{max-width:min(100%,540px)}
+.figure-lightbox-body .fig-paper--diagram{max-width:min(100%,720px)}
+.figure-lightbox-body .visual-body svg,.figure-lightbox-body .rover-visual .visual-body svg,.figure-lightbox-body .graph-visual .visual-body svg,.figure-lightbox-body .fig-paper svg,.figure-lightbox-body .bio-figure svg,.figure-lightbox-body .uploaded-question-image img{max-height:66dvh;max-width:100%!important;width:auto!important;height:auto!important}
+.figure-lightbox-body .bio-figure img{width:100%!important;max-width:min(100%,820px)!important;max-height:68dvh;height:auto!important;object-fit:contain}
+.figure-lightbox-body .chem-svg,.figure-lightbox-body .question-visual .visual-body svg{width:100%!important;max-width:min(100%,820px)!important}
+.figure-lightbox-body .chem-svg--mol{max-width:min(100%,480px)!important}
+.figure-lightbox-body .chem-svg--medium{max-width:min(100%,600px)!important}
+.figure-lightbox-body .chem-svg--wide{max-width:min(100%,660px)!important}
+.figure-lightbox-body .chem-graph-svg{max-width:min(100%,340px)!important}
+.figure-lightbox-tip{margin:0;padding:9px 16px;text-align:center;font:500 8px var(--mono);color:#8a9288;border-top:1px solid #eceae2;background:#fffefa}
+
+@media(max-width:620px){
+  .practice-actions{grid-column:1/-1;justify-content:flex-end;margin-left:0;margin-top:2px;flex-wrap:wrap}
+  .restart-button,.practice-actions .shuffle-button{padding:7px 9px;font-size:7.5px}
+  .practice-complete-banner{flex-wrap:wrap;padding:12px}
+  .complete-copy{flex:1 1 calc(100% - 66px)}
+  .complete-actions{width:100%;justify-content:flex-end;flex-wrap:wrap}
+  .figure-zoom-frame{margin:8px auto 11px}
+  .question-visual .visual-body{padding:7px 8px 4px}
+  .rover-visual .visual-body svg,.graph-visual .visual-body svg{max-height:190px}
+  .bio-figure img,.uploaded-question-image img{max-height:210px}
+  .answer-options--figures{gap:7px}
+  .chem-graph-svg{max-width:140px}
+  .figure-lightbox-backdrop{padding:10px}
+  .figure-lightbox-body{padding:12px}
+  .restart-modal{padding:24px 18px 18px}
+}
