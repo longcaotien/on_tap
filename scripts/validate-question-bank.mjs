@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 
 const bank = JSON.parse(fs.readFileSync(new URL('../src/data/questionBank.json', import.meta.url), 'utf8'));
-const expected = { biology: 136, physics: 91, physicsExtra: 59, chemistry: 90 };
+const expected = { biology: 136, physics: 91, physicsExtra: 167, chemistry: 90 };
 const seen = new Set();
 for (const [subject, count] of Object.entries(expected)) {
   const actual = bank.questions.filter((question) => question.subject === subject).length;
