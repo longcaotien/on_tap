@@ -51,7 +51,7 @@ const RICH_TOKEN_RE = /(\{\{[^}]+?\}\}|\$\$[\s\S]+?\$\$|\$[^$]+?\$|\*\*[^*]+?\*\
 const subjectMeta = {
   biology: { name: 'Sinh học', color: 'sage', label: 'Sinh học 11 · 136 câu' },
   physics: { name: 'Vật lý', color: 'blue', label: 'Vật lý 11 · 91 câu' },
-  physicsExtra: { name: 'Vật lý làm thêm', color: 'teal', label: 'Vật lý làm thêm · 59 câu' },
+  physicsExtra: { name: 'Vật lý làm thêm', color: 'teal', label: 'Vật lý làm thêm · 167 câu' },
   chemistry: { name: 'Hóa học', color: 'coral', label: 'Hóa học 11 · 90 câu' },
 };
 const typeNames = { all: 'Tất cả', mcq: 'Trắc nghiệm', truefalse: 'Đúng – Sai', short: 'Trả lời ngắn' };

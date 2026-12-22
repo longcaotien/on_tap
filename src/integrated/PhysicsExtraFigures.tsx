@@ -646,8 +646,155 @@ function ExtraTf4Em() {
   );
 }
 
+/** Đề 2 · TN Câu 16: Đồ thị u(x) có biên độ 6 cm, bước sóng 50 cm (25 -> 75 là 1λ). */
+function De2Mc16Wave() {
+  const left = 84;
+  const right = 540;
+  const xMax = 92;
+  const axisY = 126;
+  const amp = 74;
+  const px = (x: number) => left + (x / xMax) * (right - left);
+  const path = wavePoints(left, right, axisY, amp, (u) => Math.sin((2 * Math.PI * (u * xMax)) / 50));
+
+  return (
+    <FigureShell
+      badge="ĐỀ 2 · TN 16"
+      title="Hình ảnh sóng hình sin tại một thời điểm"
+      caption="Biên độ uₘₐₓ = 6 cm; từ x = 0 đến x = 50 cm là một bước sóng hoàn chỉnh ⇒ λ = 50 cm = 0,5 m."
+    >
+      <svg viewBox="0 0 600 250" role="img" aria-label="Sóng hình sin có biên độ 6 cm, cắt trục hoành tại 0, 25, 50, 75 cm">
+        <defs>
+          <marker id="pe-m16-arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M0 0 8 4 0 8" fill="none" stroke="#607089" strokeWidth="1.5" />
+          </marker>
+          <marker id="pe-m16-dr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <path d="M0 0 7 3.5 0 7" fill="none" stroke="#b85a3a" strokeWidth="1.5" />
+          </marker>
+          <marker id="pe-m16-dl" markerWidth="7" markerHeight="7" refX="1" refY="3.5" orient="auto">
+            <path d="M7 0 0 3.5 7 7" fill="none" stroke="#b85a3a" strokeWidth="1.5" />
+          </marker>
+        </defs>
+        <line className="graph-grid-line" x1={left} y1={axisY - amp} x2={right} y2={axisY - amp} strokeDasharray="4 4" />
+        <line className="graph-grid-line" x1={left} y1={axisY + amp} x2={right} y2={axisY + amp} strokeDasharray="4 4" />
+        <line className="graph-axis" x1={left - 8} y1={axisY} x2={right + 22} y2={axisY} markerEnd="url(#pe-m16-arr)" />
+        <line className="graph-axis" x1={left} y1={axisY + amp + 22} x2={left} y2={axisY - amp - 24} markerEnd="url(#pe-m16-arr)" />
+        <path d={path} fill="none" stroke="#2d6699" strokeWidth="3.2" strokeLinecap="round" />
+        <line x1={px(12.5) + 4} y1={axisY - amp - 12} x2={px(62.5) - 4} y2={axisY - amp - 12} stroke="#b85a3a" strokeWidth="1.6" markerStart="url(#pe-m16-dl)" markerEnd="url(#pe-m16-dr)" />
+        <text x={px(37.5)} y={axisY - amp - 18} textAnchor="middle" fill="#b85a3a" fontSize="12.5" fontWeight="700">λ = 50 cm</text>
+        {[25, 50, 75].map((xv) => (
+          <text key={xv} className="graph-label" x={px(xv)} y={axisY + 20} textAnchor="middle" fontWeight="700">{xv}</text>
+        ))}
+        <text className="graph-label" x={left - 12} y={axisY - amp + 5} textAnchor="end" fontWeight="700">6</text>
+        <text className="graph-label" x={left - 12} y={axisY + 5} textAnchor="end">0</text>
+        <text className="graph-label" x={left - 12} y={axisY + amp + 5} textAnchor="end" fontWeight="700">−6</text>
+        <text className="graph-axis-title" x={left + 10} y={axisY - amp - 10}>u (cm)</text>
+        <text className="graph-axis-title" x={right + 18} y={axisY + 20} textAnchor="end">x (cm)</text>
+        <line x1={330} y1={222} x2={410} y2={222} stroke="#2d6699" strokeWidth="1.8" markerEnd="url(#pe-m16-arr)" />
+        <text x={370} y={238} textAnchor="middle" fill="#2d6699" fontSize="11.5">Phương truyền sóng</text>
+      </svg>
+    </FigureShell>
+  );
+}
+
+/** Đề 3 · TN Câu 12: Hai dao động x₁ (A = 3 cm) và x₂ (A = 2 cm) ngược pha nhau. */
+function De3Mc12Dual() {
+  const left = 84;
+  const cols = 4;
+  const colW = 108;
+  const right = left + cols * colW;
+  const axisY = 126;
+  const unitY = 26;
+  const p1 = wavePoints(left, right, axisY, 3 * unitY, (u) => Math.sin(2 * Math.PI * u));
+  const p2 = wavePoints(left, right, axisY, 2 * unitY, (u) => -Math.sin(2 * Math.PI * u));
+
+  return (
+    <FigureShell
+      badge="ĐỀ 3 · TN 12"
+      title="Đồ thị x − t của hai dao động điều hòa cùng tần số"
+      caption="Khi x₁ đạt cực đại (+3 cm) thì x₂ đạt cực tiểu (−2 cm) và ngược lại ⇒ hai dao động ngược pha."
+    >
+      <svg viewBox="0 0 600 250" role="img" aria-label="Hai đường hình sin x1 biên độ 3 cm và x2 biên độ 2 cm luôn trái dấu nhau">
+        <defs>
+          <marker id="pe-m12-arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M0 0 8 4 0 8" fill="none" stroke="#607089" strokeWidth="1.5" />
+          </marker>
+        </defs>
+        {[3, 2, 0, -2, -3].map((v) => {
+          const y = axisY - v * unitY;
+          return (
+            <g key={v}>
+              <line className="graph-grid-line" x1={left} y1={y} x2={right} y2={y} />
+              <text className="graph-label graph-label--y" x={left - 12} y={y + 4} textAnchor="end" fontWeight="700">
+                {v === 0 ? "O" : v > 0 ? String(v) : `−${Math.abs(v)}`}
+              </text>
+            </g>
+          );
+        })}
+        {Array.from({ length: cols + 1 }).map((_, idx) => {
+          const x = left + idx * colW;
+          return <line key={idx} className="graph-grid-line graph-grid-line--vertical" x1={x} y1={axisY - 3 * unitY} x2={x} y2={axisY + 3 * unitY} />;
+        })}
+        <line className="graph-axis" x1={left - 8} y1={axisY} x2={right + 26} y2={axisY} markerEnd="url(#pe-m12-arr)" />
+        <line className="graph-axis" x1={left} y1={axisY + 3 * unitY + 18} x2={left} y2={axisY - 3 * unitY - 22} markerEnd="url(#pe-m12-arr)" />
+        <path d={p1} fill="none" stroke="#2d6699" strokeWidth="3" strokeLinecap="round" />
+        <path d={p2} fill="none" stroke="#cf4c3a" strokeWidth="3" strokeLinecap="round" />
+        <text x={right + 8} y={axisY - 12} fill="#2d6699" fontSize="13.5" fontWeight="700">x₁</text>
+        <text x={right + 8} y={axisY + 24} fill="#cf4c3a" fontSize="13.5" fontWeight="700">x₂</text>
+        <text className="graph-axis-title" x={left + 10} y={axisY - 3 * unitY - 10}>x (cm)</text>
+        <text className="graph-axis-title" x={right + 22} y={axisY + 42} textAnchor="end">t (s)</text>
+      </svg>
+    </FigureShell>
+  );
+}
+
+/** Đề 4 · TN Câu 18: Đồ thị parabol Y(x) đạt cực đại tại O, bằng 0 tại x = ±A. */
+function De4Mc18Y() {
+  const cx = 300;
+  const baseY = 200;
+  const topY = 58;
+  const halfW = 155;
+  const pts: string[] = [];
+  for (let i = -40; i <= 40; i += 1) {
+    const r = i / 40;
+    const x = cx + r * halfW;
+    const y = topY + (baseY - topY) * r * r;
+    pts.push(`${i === -40 ? "M" : "L"}${x.toFixed(1)} ${y.toFixed(1)}`);
+  }
+
+  return (
+    <FigureShell
+      badge="ĐỀ 4 · TN 18"
+      title="Đồ thị đại lượng Y theo li độ x"
+      caption="Đồ thị là một nhánh parabol quay bề lõm xuống dưới, đạt cực đại tại x = 0 và bằng 0 tại x = ±A."
+    >
+      <svg viewBox="0 0 600 242" role="img" aria-label="Parabol úp ngược biểu diễn đại lượng Y theo li độ x từ -A đến A">
+        <defs>
+          <marker id="pe-m18-arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+            <path d="M0 0 8 4 0 8" fill="none" stroke="#607089" strokeWidth="1.5" />
+          </marker>
+        </defs>
+        <line className="graph-axis" x1="100" y1={baseY} x2="520" y2={baseY} markerEnd="url(#pe-m18-arr)" />
+        <line className="graph-axis" x1={cx} y1="224" x2={cx} y2="28" markerEnd="url(#pe-m18-arr)" />
+        <path d={pts.join(" ")} fill="none" stroke="#4a7f82" strokeWidth="3.4" strokeLinecap="round" />
+        <circle cx={cx} cy={topY} r="4" fill="#4a7f82" />
+        <text className="graph-label" x={cx - halfW} y={baseY + 24} textAnchor="middle" fontWeight="700">−A</text>
+        <text className="graph-label" x={cx - 14} y={baseY + 24} textAnchor="middle">O</text>
+        <text className="graph-label" x={cx + halfW} y={baseY + 24} textAnchor="middle" fontWeight="700">A</text>
+        <text className="graph-axis-title" x={cx + 14} y="38">Y</text>
+        <text className="graph-axis-title" x="510" y={baseY + 22} textAnchor="end">x</text>
+      </svg>
+    </FigureShell>
+  );
+}
+
 export function PhysicsExtraFigure({ visual }: { visual: string }) {
   switch (visual) {
+    case "pe-de2-mc16-wave":
+      return <De2Mc16Wave />;
+    case "pe-de3-mc12-dual":
+      return <De3Mc12Dual />;
+    case "pe-de4-mc18-y":
+      return <De4Mc18Y />;
     case "pe-de2-tf1-xt":
       return <De2Tf1Xt />;
     case "pe-de2-tf2-vt":
