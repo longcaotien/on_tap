@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Archive, BookOpen, Check, CheckCircle2, ChevronDown, CircleHelp, Eye, EyeOff, FileQuestion, ImagePlus, Info, Pencil, Plus, Search, ShieldCheck, Trash2, Upload, X } from 'lucide-react';
 import bank from './data/questionBank.json';
 
-const subjectNames = { biology: 'Sinh học', physics: 'Vật lý', chemistry: 'Hóa học' };
+const subjectNames = { biology: 'Sinh học', physics: 'Vật lý', physicsExtra: 'Vật lý làm thêm', chemistry: 'Hóa học' };
 const typeNames = { mcq: 'Trắc nghiệm', truefalse: 'Đúng / Sai', short: 'Trả lời ngắn' };
-const subjectColors = { biology: 'sage', physics: 'blue', chemistry: 'coral' };
+const subjectColors = { biology: 'sage', physics: 'blue', physicsExtra: 'teal', chemistry: 'coral' };
 const emptyQuestion = () => ({ id: '', subject: 'biology', type: 'mcq', topic: '', topicKey: '', number: 1, prompt: '', options: ['', ''], answer: 0, statements: [], items: [], sampleAnswer: '', maxChoices: 0, explanation: '', rawHtml: false, deleted: false, figure: null, imageUrl: '', imageFile: null, clearImage: false });
 
 function toForm(question) {

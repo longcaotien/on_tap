@@ -521,6 +521,17 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
   .xmas-bulb,.xmas-toggle.is-on svg,.xmas-streak-badge{animation:none!important}
 }
 
+/* Mục mới: Vật lý làm thêm (teal dịu mắt hòa hợp với sage / blue / coral) */
+.teal{--accent:#4a7f82;--pale:#e7f1f1;--card:#f0f6f6}
+.subject-dot.teal,.lesson-type-icon.teal,.schedule-subject-icon.teal,.admin-row-icon.teal,.stats-subject-icon.teal,.qa-preview-subject.teal{background:#e9f2f2;color:#437679}
+.subject-grid{grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}
+@media(max-width:1180px){
+  .subject-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:640px){
+  .subject-grid{grid-template-columns:1fr}
+}
+
 
 
 
