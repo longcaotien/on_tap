@@ -6,6 +6,7 @@ import 'katex/contrib/mhchem';
 import 'katex/dist/katex.min.css';
 import { Figure as ChemFigure } from './integrated/ChemFigures.tsx';
 import { PhysicsFigure } from './integrated/PhysicsFigures.tsx';
+import { PhysicsExtraFigure } from './integrated/PhysicsExtraFigures.tsx';
 import { isChristmasActive, spawnFestiveSnowDrift } from './components/ChristmasTheme.jsx';
 import bank from './data/questionBank.json';
 import {
@@ -50,6 +51,7 @@ const RICH_TOKEN_RE = /(\{\{[^}]+?\}\}|\$\$[\s\S]+?\$\$|\$[^$]+?\$|\*\*[^*]+?\*\
 const subjectMeta = {
   biology: { name: 'Sinh học', color: 'sage', label: 'Sinh học 11 · 136 câu' },
   physics: { name: 'Vật lý', color: 'blue', label: 'Vật lý 11 · 91 câu' },
+  physicsExtra: { name: 'Vật lý làm thêm', color: 'teal', label: 'Vật lý làm thêm · 59 câu' },
   chemistry: { name: 'Hóa học', color: 'coral', label: 'Hóa học 11 · 90 câu' },
 };
 const typeNames = { all: 'Tất cả', mcq: 'Trắc nghiệm', truefalse: 'Đúng – Sai', short: 'Trả lời ngắn' };
@@ -111,6 +113,9 @@ function renderFigureNode(figure, { compact = false, correct = false } = {}) {
   if (figure.kind === 'chemistry') {
     return <ChemFigure id={figure.id} compact={compact} correct={correct} />;
   }
+  if (figure.kind === 'physicsExtra') {
+    return <PhysicsExtraFigure visual={figure.id} />;
+  }
   return <PhysicsFigure visual={figure.id} />;
 }
 
@@ -122,7 +127,7 @@ function getZoomFrameClass(figure, compact) {
       ? 'figure-zoom-frame--small'
       : 'figure-zoom-frame--diagram';
   }
-  if (figure.kind === 'physics') {
+  if (figure.kind === 'physics' || figure.kind === 'physicsExtra') {
     if (figure.id === 'spectrum') return 'figure-zoom-frame--spectrum';
     if (figure.id === 'rover') return 'figure-zoom-frame--rover';
     return 'figure-zoom-frame--graph';
@@ -606,7 +611,7 @@ const QuestionRail = memo(function QuestionRail({
   );
 });
 
-export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'chemistry'], questionOverrides = [], lessonQuestions = [], onReportQuestion, reportReady = true, reportViaEmail = false, reporterEmail = '', updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
+export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'physicsExtra', 'chemistry'], questionOverrides = [], lessonQuestions = [], onReportQuestion, reportReady = true, reportViaEmail = false, reporterEmail = '', updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
   const availableSubjects = useMemo(() => [...new Set(allowedSubjects.filter((id) => Object.hasOwn(subjectMeta, id)))], [allowedSubjects]);
   const allQuestions = useMemo(() => {
     if (lessonQuestions.length) return lessonQuestions;
@@ -1065,7 +1070,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
             <select value={subject} onChange={(e) => switchSubject(e.target.value)}>
               {availableSubjects.map((id) => (
                 <option key={id} value={id}>
-                  {subjectMeta[id].name} 11 · {allQuestions.filter((q) => q.subject === id).length} câu
+                  {id === 'physicsExtra' ? subjectMeta[id].name : `${subjectMeta[id].name} 11`} · {allQuestions.filter((q) => q.subject === id).length} câu
                 </option>
               ))}
             </select>
