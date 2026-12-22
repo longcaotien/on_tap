@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check, Flag,
+  Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check, Copy, ExternalLink, Flag,
   ChevronRight, CircleHelp, Clock3, FlaskConical, GraduationCap,
   LayoutDashboard, Leaf, LogOut, Menu, Plus, Search, Settings2, ShieldCheck, ImagePlus,
-  Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole,
+  Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole, Smartphone,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, useTilt } from './motion/index.jsx';
+import { copyTextToClipboard, detectInAppBrowser, getExternalBrowserUrl, isInAppAuthError } from './utils/inAppBrowser.js';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
 import { animate, stagger } from 'animejs';
@@ -164,6 +165,9 @@ function App() {
   const [editing, setEditing] = useState(null);
   const [mobileNav, setMobileNav] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [showBrowserGuide, setShowBrowserGuide] = useState(false);
+  const [inAppBannerDismissed, setInAppBannerDismissed] = useState(false);
+  const inAppBrowser = useMemo(() => detectInAppBrowser(), []);
   const [syncStatus, setSyncStatus] = useState('connecting');
   const [remoteReady, setRemoteReady] = useState(false);
   const [questionOverrides, setQuestionOverrides] = useState([]);
@@ -584,7 +588,20 @@ function App() {
         setPendingPractice(null);
         launchPractice(nextPractice.subjectId, nextPractice.type, nextPractice.lessonQuestions, nextPractice.progressSubjectId);
       }
-    } catch (error) { setAuthError(error.code === 'auth/popup-closed-by-user' ? 'Cửa sổ đăng nhập đã đóng.' : `Không thể đăng nhập: ${error.message}`); }
+    } catch (error) {
+      if (isInAppAuthError(error)) {
+        setShowBrowserGuide(true);
+        setAuthError(`Trình duyệt hiện tại không hỗ trợ đăng nhập Google. Hãy mở trang bằng ${inAppBrowser.platform === 'ios' ? 'Safari hoặc Chrome' : 'Chrome'} theo hướng dẫn bên trên.`);
+      } else if (error.code === 'auth/popup-closed-by-user') {
+        setAuthError('Cửa sổ đăng nhập đã đóng.');
+      } else if (error.code === 'auth/cancelled-popup-request') {
+        setAuthError('Yêu cầu đăng nhập trước đó đã bị hủy. Vui lòng thử lại.');
+      } else if (error.code === 'auth/unauthorized-domain') {
+        setAuthError('Tên miền hiện tại chưa được cấp phép đăng nhập Google trong cấu hình Firebase.');
+      } else {
+        setAuthError(`Không thể đăng nhập: ${error.message}`);
+      }
+    }
   }
   function previewLogin() { setUser({ email: 'preview@ontap.local', displayName: 'Admin bản xem trước', photoURL: '' }); setModal(''); setAuthError(''); setToast('Đã vào chế độ quản trị bản xem trước'); }
   async function logout() { if (auth) await signOut(auth); setUser(null); goTo('home'); setToast('Đã đăng xuất'); }
@@ -854,7 +871,7 @@ function App() {
 
   const currentPageTitle = ({ home: 'Tổng quan', practice: 'Luyện tập', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
   if (!accessPolicyReady || !accessCheckReady) return <AccessStatusPage message="Đang kiểm tra quyền truy cập…" />;
-  if (accessDenied) return <><AccessDeniedPage email={signedInEmail} blocked={isEmailBlocked} onLogin={() => { setAuthError(''); setModal('login'); }} onLogout={logout} />{modal === 'login' && <LoginModal onClose={() => setModal('')} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} />}</>;
+  if (accessDenied) return <><AccessDeniedPage email={signedInEmail} blocked={isEmailBlocked} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} onLogin={() => { setAuthError(''); setModal('login'); }} onLogout={logout} />{modal === 'login' && <LoginModal onClose={() => { setModal(''); setShowBrowserGuide(false); }} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} />}</>;
   return <div className="app-shell">
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
       <button className="brand" onClick={() => goTo('home')} aria-label="Về trang chủ">
@@ -893,6 +910,14 @@ function App() {
         </div>
       </header>
       <div className="page-content">
+        {!user && inAppBrowser.isInApp && !inAppBannerDismissed && (
+          <InAppBrowserNotice
+            browser={inAppBrowser}
+            variant="banner"
+            onToast={setToast}
+            onDismiss={() => setInAppBannerDismissed(true)}
+          />
+        )}
         <AnimatePresence mode="wait" initial={false}>
         <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate" exit="exit">
         {page === 'home' && <Dashboard subjects={openSubjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
@@ -906,7 +931,7 @@ function App() {
       </div>
       <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 317 câu từ ba môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
-    {modal === 'login' && <LoginModal onClose={() => setModal('')} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} />}
+    {modal === 'login' && <LoginModal onClose={() => { setModal(''); setShowBrowserGuide(false); }} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} />}
     {modal === 'subject' && <SubjectModal subject={editing} onClose={() => { setModal(''); setEditing(null); }} onSave={saveSubject} />}
     {modal === 'lesson' && <LessonModal lesson={editing} subjects={subjects} onClose={() => { setModal(''); setEditing(null); }} onSave={saveLesson} />}
     <AnimatePresence>{toast && <motion.div className="toast" key="toast" role="status" variants={toastMotion} initial="initial" animate="animate" exit="exit"><span><Check size={16} /></span>{toast}</motion.div>}</AnimatePresence>
@@ -1290,8 +1315,88 @@ function AccessStatusPage({ message }) {
   return <div className="access-gate-page"><div className="access-gate-card"><div className="login-mark"><LockKeyhole size={23} /></div><span className="eyebrow">GÓC ÔN TẬP</span><h1>{message}</h1><p>Vui lòng chờ trong giây lát.</p></div></div>;
 }
 
-function AccessDeniedPage({ email, blocked, onLogin, onLogout }) {
-  return <div className="access-gate-page"><div className="access-gate-card"><div className="login-mark"><LockKeyhole size={23} /></div><span className="eyebrow">GIỚI HẠN TRUY CẬP</span><h1>{blocked ? 'Tài khoản này đang bị chặn.' : 'Trang chỉ dành cho email được duyệt.'}</h1><p>{email ? `Tài khoản hiện tại: ${email}.` : 'Hãy đăng nhập Google bằng email nằm trong danh sách được phép.'}</p>{email ? <button className="outline-button" onClick={onLogout}>Đăng xuất / đổi tài khoản</button> : <button className="primary-button" onClick={onLogin}>Đăng nhập Google <ArrowRight size={15} /></button>}</div></div>;
+function InAppBrowserNotice({ browser, forced = false, variant = 'card', onToast, onDismiss }) {
+  const [copyState, setCopyState] = useState('idle');
+  const timerRef = useRef(null);
+  const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+  const externalUrl = getExternalBrowserUrl(currentUrl, browser.platform);
+  const label = browser.isInApp ? browser.appName : 'trình duyệt nhúng';
+  const targetBrowser = browser.platform === 'ios' ? 'Safari hoặc Chrome' : 'Chrome';
+
+  useEffect(() => () => { if (timerRef.current) window.clearTimeout(timerRef.current); }, []);
+
+  async function handleCopy() {
+    const ok = await copyTextToClipboard(currentUrl);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    if (ok) {
+      setCopyState('copied');
+      onToast?.('Đã sao chép đường dẫn. Hãy dán vào Chrome/Safari.');
+      timerRef.current = window.setTimeout(() => setCopyState('idle'), 2400);
+    } else {
+      setCopyState('manual');
+    }
+  }
+
+  if (variant === 'banner') {
+    return (
+      <div className="inapp-banner" role="status">
+        <span className="inapp-banner-icon" aria-hidden="true"><Smartphone size={15} /></span>
+        <div className="inapp-banner-copy">
+          <strong>Bạn đang mở bằng {label}.</strong>{' '}
+          <span>Mở bằng {targetBrowser} để đăng nhập Google ổn định.</span>
+        </div>
+        <div className="inapp-banner-actions">
+          {externalUrl && (
+            <a className="inapp-btn inapp-btn-primary" href={externalUrl} rel="noopener noreferrer">
+              <ExternalLink size={13} /> Mở Chrome
+            </a>
+          )}
+          <button type="button" className={`inapp-btn ${externalUrl ? 'inapp-btn-secondary' : 'inapp-btn-primary'}`} onClick={handleCopy}>
+            {copyState === 'copied' ? <><Check size={13} /> Đã sao chép</> : <><Copy size={13} /> Sao chép link</>}
+          </button>
+          {onDismiss && <button type="button" className="inapp-banner-close" onClick={onDismiss} aria-label="Ẩn thông báo"><X size={14} /></button>}
+        </div>
+        {copyState === 'manual' && (
+          <input className="inapp-manual-url" value={currentUrl} readOnly onFocus={(event) => event.target.select()} aria-label="Đường dẫn trang" />
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="inapp-card" role="alert">
+      <div className="inapp-card-head">
+        <span className="inapp-card-icon" aria-hidden="true"><Smartphone size={16} /></span>
+        <div>
+          <strong>{forced && !browser.isInApp ? 'Không thể đăng nhập Google tại đây' : `Đang mở trong trình duyệt ${label}`}</strong>
+          <p>Google chặn đăng nhập trong {label}. Hãy mở trang bằng <b>{targetBrowser}</b> để tiếp tục.</p>
+        </div>
+      </div>
+      <div className="inapp-actions">
+        {externalUrl && (
+          <a className="inapp-btn inapp-btn-primary" href={externalUrl} rel="noopener noreferrer">
+            <ExternalLink size={14} /> Mở bằng Chrome
+          </a>
+        )}
+        <button type="button" className={`inapp-btn ${externalUrl ? 'inapp-btn-secondary' : 'inapp-btn-primary'}`} onClick={handleCopy}>
+          {copyState === 'copied' ? <><Check size={14} /> Đã sao chép đường dẫn</> : <><Copy size={14} /> Sao chép đường dẫn</>}
+        </button>
+      </div>
+      {copyState === 'manual' && (
+        <input className="inapp-manual-url" value={currentUrl} readOnly onFocus={(event) => event.target.select()} aria-label="Đường dẫn trang" />
+      )}
+      <div className="inapp-steps">
+        <span>{browser.steps[0]}</span>{' '}
+        <kbd>{browser.steps[1]}</kbd>{' '}
+        <span>{browser.steps[2]}</span>
+      </div>
+    </div>
+  );
+}
+
+function AccessDeniedPage({ email, blocked, inAppBrowser, showBrowserGuide, onToast, onLogin, onLogout }) {
+  const needsExternalBrowser = !email && (inAppBrowser?.isInApp || showBrowserGuide);
+  return <div className="access-gate-page"><div className="access-gate-card"><div className="login-mark"><LockKeyhole size={23} /></div><span className="eyebrow">GIỚI HẠN TRUY CẬP</span><h1>{blocked ? 'Tài khoản này đang bị chặn.' : 'Trang chỉ dành cho email được duyệt.'}</h1><p>{email ? `Tài khoản hiện tại: ${email}.` : 'Hãy đăng nhập Google bằng email nằm trong danh sách được phép.'}</p>{needsExternalBrowser && <InAppBrowserNotice browser={inAppBrowser} forced={showBrowserGuide} onToast={onToast} />}{email ? <button className="outline-button" onClick={onLogout}>Đăng xuất / đổi tài khoản</button> : <button className={needsExternalBrowser ? 'outline-button' : 'primary-button'} onClick={onLogin}>{needsExternalBrowser ? 'Vẫn thử đăng nhập Google' : 'Đăng nhập Google'} <ArrowRight size={15} /></button>}</div></div>;
 }
 
 function QuestionReportsPanel({ reports, onResolve }) {
@@ -1326,8 +1431,9 @@ function PageIntro({ tag, title, body, action }) { return <div className="page-i
 function AdminLockPage({ onHome, onLogin }) { return <div className="admin-lock-page"><div className="admin-lock-mark"><ShieldCheck size={25} /></div><span className="eyebrow">KHU VỰC RIÊNG</span><h1>Trang quản trị</h1><p>Đăng nhập bằng tài khoản quản trị để tiếp tục. Trang này không xuất hiện trong menu học tập.</p><button className="primary-button" onClick={onLogin}>Đăng nhập quản trị <ArrowRight size={15} /></button><button className="text-link" onClick={onHome}>Quay về trang học <ArrowRight size={14} /></button></div>; }
 function EmptyNotice({ text }) { return <div className="empty-notice"><span>✳</span><p>{text}</p></div>; }
 
-function LoginModal({ onClose, onGoogle, onPreview, preview, error }) {
-  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="login-modal modal-card"><button className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button><div className="login-mark"><BookOpen size={24} /></div><span className="eyebrow">CHÀO MỪNG BẠN TRỞ LẠI</span><h2>Mở trang học<br /><em>theo cách của bạn.</em></h2><p>Đăng nhập bằng Gmail/Google để vào khu vực kiểm tra và ôn tập.</p><button className="google-button" onClick={onGoogle}><span className="google-g">G</span> Tiếp tục với Google <ArrowRight size={16} /></button>{preview && <><div className="login-separator"><span />hoặc<span /></div><button className="preview-login" onClick={onPreview}>Dùng bản xem trước quản trị <ArrowRight size={15} /></button></>}{error && <div className="auth-error"><CircleHelp size={16} /><span>{error}</span></div>}<div className="login-foot"><LockKeyhole size={13} /> Đăng nhập thật yêu cầu cấu hình Firebase của bạn.</div></div></div>;
+function LoginModal({ onClose, onGoogle, onPreview, preview, error, inAppBrowser, showBrowserGuide, onToast }) {
+  const needsExternalBrowser = Boolean(inAppBrowser?.isInApp || showBrowserGuide);
+  return <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}><div className="login-modal modal-card"><button className="modal-close" onClick={onClose} aria-label="Đóng"><X size={19} /></button><div className="login-mark"><BookOpen size={24} /></div><span className="eyebrow">CHÀO MỪNG BẠN TRỞ LẠI</span><h2>Mở trang học<br /><em>theo cách của bạn.</em></h2><p>Đăng nhập bằng Gmail/Google để vào khu vực kiểm tra và ôn tập.</p>{needsExternalBrowser && <InAppBrowserNotice browser={inAppBrowser} forced={showBrowserGuide} onToast={onToast} />}<button className={needsExternalBrowser ? 'google-button google-button-muted' : 'google-button'} onClick={onGoogle}><span className="google-g">G</span> {needsExternalBrowser ? 'Vẫn thử đăng nhập Google' : 'Tiếp tục với Google'} <ArrowRight size={16} /></button>{preview && <><div className="login-separator"><span />hoặc<span /></div><button className="preview-login" onClick={onPreview}>Dùng bản xem trước quản trị <ArrowRight size={15} /></button></>}{error && <div className="auth-error"><CircleHelp size={16} /><span>{error}</span></div>}<div className="login-foot"><LockKeyhole size={13} /> Đăng nhập thật yêu cầu cấu hình Firebase của bạn.</div></div></div>;
 }
 
 function SubjectModal({ subject, onClose, onSave }) {

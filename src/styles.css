@@ -432,5 +432,45 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
   .qa-card-actions{flex-wrap:wrap;justify-content:flex-end}
 }
 
+/* Cảnh báo & hướng dẫn khi mở bằng trình duyệt nhúng (Zalo, Messenger, Facebook, TikTok...) */
+.inapp-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border:1px solid #e6d4ad;border-radius:10px;background:#fcf6e8;color:#6c5228;font-size:12px;line-height:1.45}
+.inapp-banner-icon{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:8px;background:#f3e4be;color:#91681f}
+.inapp-banner-copy{flex:1;min-width:190px}
+.inapp-banner-copy strong{font-weight:700;color:#543e1b}
+.inapp-banner-copy span{color:#775c31}
+.inapp-banner-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.inapp-banner-close{width:26px;height:26px;flex:none;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:#8a6d3b}
+.inapp-banner-close:hover{background:#f0e2c1;color:#543e1b}
+
+.inapp-card{width:100%;display:grid;gap:10px;margin:0 0 14px;padding:13px 14px;border:1px solid #e6d4ad;border-radius:10px;background:#fcf6e8;color:#6c5228;text-align:left}
+.inapp-card-head{display:flex;align-items:flex-start;gap:10px}
+.inapp-card-icon{width:32px;height:32px;flex:none;display:grid;place-items:center;border-radius:9px;background:#f3e4be;color:#91681f}
+.inapp-card-head strong{display:block;font-size:12.5px;line-height:1.35;color:#543e1b}
+.inapp-card-head p{margin:3px 0 0;font-size:11.5px;line-height:1.5;color:#775c31}
+.inapp-card-head b{color:#493616}
+
+.inapp-actions{display:flex;gap:8px;flex-wrap:wrap}
+.inapp-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:7px 12px;border-radius:7px;font-size:11.5px;font-weight:600;text-decoration:none;cursor:pointer;white-space:nowrap;transition:background-color .15s ease,border-color .15s ease}
+.inapp-actions .inapp-btn{flex:1;min-width:130px}
+.inapp-btn-primary{border:1px solid #3c5941;background:#405a46;color:#fffaf1}
+.inapp-btn-primary:hover{background:#314a37;border-color:#314a37}
+.inapp-btn-secondary{border:1px solid #dccaa0;background:#fffdf6;color:#5d4620}
+.inapp-btn-secondary:hover{background:#f5ebd2;border-color:#c9b27e}
+
+.inapp-steps{padding:8px 10px;border:1px dashed #e1cfa4;border-radius:7px;background:#fffbf0;font-size:11px;line-height:1.55;color:#6c5228}
+.inapp-steps kbd{display:inline-flex;align-items:center;padding:1px 6px;border:1px solid #d9c390;border-radius:5px;background:#fff;color:#473618;font:700 10px/1.3 var(--mono);vertical-align:middle}
+.inapp-manual-url{width:100%;padding:7px 9px;border:1px solid #d9c390;border-radius:6px;background:#fff;color:#4b3a1d;font:11px var(--mono)}
+
+.google-button-muted{height:38px;background:#f7f6f0;border-color:#e2e1d8;color:#6c756d;font-size:11px;font-weight:500}
+.google-button-muted:hover{background:#efeee6;color:#47534a}
+
+@media(max-width:620px){
+  .inapp-banner{padding:10px}
+  .inapp-banner-actions{width:100%}
+  .inapp-banner-actions .inapp-btn{flex:1}
+  .inapp-card{padding:12px}
+}
+
+
 
 
