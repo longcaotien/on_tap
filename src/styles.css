@@ -485,36 +485,6 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
 [data-xmas="on"] .brand-mark{position:relative;overflow:visible}
 .xmas-santa-hat{position:absolute;top:-13px;right:-11px;width:27px;height:21px;transform:rotate(18deg);pointer-events:none;filter:drop-shadow(0 1px 1px #2f201828)}
 
-/* Ông già Noel cưỡi xe trượt tuyết & 3 tuần lộc bay ngang bầu trời sảnh */
-.xmas-santa-layer{position:fixed;left:0;right:0;top:72px;height:112px;pointer-events:none;z-index:6;overflow:hidden}
-.xmas-santa-track{position:absolute;left:0;top:0;width:320px;will-change:transform;animation:xmas-santa-fly 22s linear -1.2s infinite}
-.xmas-santa-bob{will-change:transform;animation:xmas-santa-bob 2.8s ease-in-out infinite}
-.xmas-santa-svg{display:block;width:100%;height:auto;filter:drop-shadow(0 6px 14px #3c4f411c)}
-.xmas-stardust{animation:xmas-dust-twinkle 1.8s ease-in-out infinite alternate}
-.xmas-reindeer{transform-origin:center;animation:xmas-reindeer-prance .9s ease-in-out infinite alternate}
-.xmas-reindeer.r2{animation-delay:.18s}
-.xmas-reindeer.r3{animation-delay:.36s}
-
-@keyframes xmas-santa-fly{
-  0%{transform:translate3d(-360px,8px,0) rotate(-1deg);opacity:0}
-  4%{opacity:.96}
-  50%{transform:translate3d(calc(50vw - 120px),-8px,0) rotate(1.5deg);opacity:.98}
-  92%{opacity:.96}
-  100%{transform:translate3d(calc(100vw + 80px),4px,0) rotate(-1deg);opacity:0}
-}
-@keyframes xmas-santa-bob{
-  0%,100%{transform:translate3d(0,0,0)}
-  50%{transform:translate3d(0,-9px,0)}
-}
-@keyframes xmas-dust-twinkle{
-  from{opacity:.55}
-  to{opacity:1}
-}
-@keyframes xmas-reindeer-prance{
-  from{transform:translateY(0)}
-  to{transform:translateY(-2.5px)}
-}
-
 /* Dây đèn ấm áp treo mép trên hero sảnh */
 .xmas-lights{position:absolute;left:0;right:0;top:0;height:32px;pointer-events:none;z-index:2}
 .xmas-lights svg{display:block;width:100%;height:100%}
@@ -541,16 +511,14 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
 .xmas-celebration-piece{position:absolute;top:0;line-height:1;font-weight:700;will-change:transform,opacity;user-select:none}
 
 @media(max-width:768px){
-  .xmas-santa-layer{top:60px;height:86px}
-  .xmas-santa-track{width:230px;animation-duration:18s}
   .xmas-greeting-pill{display:none}
   .xmas-toggle-label{display:none}
   .xmas-toggle{padding:0 8px}
 }
 
 @media(prefers-reduced-motion:reduce){
-  .xmas-santa-layer,.xmas-celebration-layer{display:none}
-  .xmas-bulb,.xmas-toggle.is-on svg,.xmas-stardust,.xmas-reindeer,.xmas-streak-badge{animation:none!important}
+  .xmas-celebration-layer{display:none}
+  .xmas-bulb,.xmas-toggle.is-on svg,.xmas-streak-badge{animation:none!important}
 }
 
 

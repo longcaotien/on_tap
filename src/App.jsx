@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, useTilt } from './motion/index.jsx';
-import { ChristmasLights, ChristmasSnow, SantaHatBadge, SantaSleighFlyby, useChristmasEnabled } from './components/ChristmasTheme.jsx';
+import { ChristmasLights, ChristmasSnow, SantaHatBadge, useChristmasEnabled } from './components/ChristmasTheme.jsx';
 import { copyTextToClipboard, detectInAppBrowser, getExternalBrowserUrl, isInAppAuthError } from './utils/inAppBrowser.js';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
@@ -873,10 +873,9 @@ function App() {
 
   const currentPageTitle = ({ home: 'Tổng quan', practice: 'Luyện tập', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
   if (!accessPolicyReady || !accessCheckReady) return <AccessStatusPage message="Đang kiểm tra quyền truy cập…" />;
-  if (accessDenied) return <><ChristmasSnow enabled={xmasEnabled} reducedMotion={reducedMotion} /><AccessDeniedPage email={signedInEmail} blocked={isEmailBlocked} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} onLogin={() => { setAuthError(''); setModal('login'); }} onLogout={logout} />{modal === 'login' && <LoginModal onClose={() => { setModal(''); setShowBrowserGuide(false); }} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} />}</>;
+  if (accessDenied) return <><AccessDeniedPage email={signedInEmail} blocked={isEmailBlocked} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} onLogin={() => { setAuthError(''); setModal('login'); }} onLogout={logout} />{modal === 'login' && <LoginModal onClose={() => { setModal(''); setShowBrowserGuide(false); }} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} />}</>;
   return <div className="app-shell">
-    <ChristmasSnow enabled={xmasEnabled} reducedMotion={reducedMotion} />
-    {xmasEnabled && page === 'home' && <SantaSleighFlyby />}
+    <ChristmasSnow enabled={xmasEnabled && page === 'home'} reducedMotion={reducedMotion} />
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
       <button className="brand" onClick={() => goTo('home')} aria-label="Về trang chủ">
         <span className="brand-mark">{xmasEnabled && <SantaHatBadge />}<BookOpen size={20} strokeWidth={2.2} /></span>
