@@ -113,12 +113,30 @@
 .rail-head small{display:inline-flex;align-items:center;gap:1px}
 
 /* Thanh danh sách câu (CSS active ring + contain để tránh layout recalc trên 136 nút) */
+.practice-workspace{grid-template-columns:196px minmax(0,1fr)}
 .question-rail{contain:layout style}
-.question-index-grid{position:relative;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;contain:layout style}
-.question-index-grid button{position:relative;transition:background-color .14s ease,border-color .14s ease,color .14s ease}
+.question-index-grid{position:relative;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;max-height:clamp(260px,calc(100dvh - 210px),430px);padding:2px 5px 2px 2px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;-webkit-overflow-scrolling:touch;contain:layout style}
+@supports not selector(::-webkit-scrollbar){
+  .question-index-grid{scrollbar-width:thin;scrollbar-color:#cfd8ca transparent}
+}
+.question-index-grid::-webkit-scrollbar{width:4px;height:4px}
+.question-index-grid::-webkit-scrollbar-track{background:transparent}
+.question-index-grid::-webkit-scrollbar-thumb{background:#cfd8ca;border-radius:999px}
+.question-index-grid::-webkit-scrollbar-thumb:hover{background:#aebca9}
+.question-index-grid::-webkit-scrollbar-button{display:none;width:0;height:0}
+.question-index-grid button{position:relative;min-width:0;padding:0;display:grid;place-items:center;font-variant-numeric:tabular-nums;transition:background-color .14s ease,border-color .14s ease,color .14s ease}
 .question-index-grid button:hover:not(.current){border-color:#b8cab7;background:#f4f8f2;color:#4f6b53}
 .question-index-grid button.current{border-color:#56825d;box-shadow:0 0 0 1px #56825d33}
 .question-index-grid button.current.correct,.question-index-grid button.current.incorrect{border-color:#56825d;box-shadow:0 0 0 1px #56825d33}
+@media(max-width:850px){
+  .practice-workspace{grid-template-columns:152px minmax(0,1fr)}
+  .question-index-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:2px 4px 2px 2px}
+}
+@media(max-width:620px){
+  .practice-workspace{display:flex;flex-direction:column}
+  .question-index-grid{display:flex;max-height:none;padding:2px 1px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;scrollbar-gutter:auto;scrollbar-width:none}
+  .question-index-grid::-webkit-scrollbar{display:none}
+}
 .rail-num{position:relative}
 
 /* Sân khấu chuyển câu + hạt giấy ấm khi trả lời đúng */
