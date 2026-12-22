@@ -1,45 +1,59 @@
 /*
- * Thanh cuộn dạng viên thuốc theo tông giấy + xanh sage.
- * CSS thuần, chỉ áp dụng cho thiết bị có chuột; điện thoại giữ thanh cuộn gốc.
+ * Thanh cuộn trong suốt, chỉ hiện khi đang cuộn. Đổi màu tại các biến --sb-*.
+ * Điện thoại giữ thanh cuộn gốc (vốn đã tự ẩn).
  */
 :root{
-  --sb-thumb-top:#8fae94;
-  --sb-thumb-bottom:#648d72;
-  --sb-thumb-hover:#4f765c;
-  --sb-thumb-active:#e07b4d;
+  --sb-from:#a9c6a9;
+  --sb-to:#4f7d61;
+  --sb-active:#e07b4d;
 }
 
+/* Thanh cuộn chính của trang */
+.os-theme-ontap{
+  --os-size:12px;
+  --os-padding-perpendicular:3px;
+  --os-padding-axis:6px;
+  --os-track-border-radius:999px;
+  --os-handle-border-radius:999px;
+  --os-handle-min-size:56px;
+  --os-handle-interactive-area-offset:4px;
+  --os-handle-perpendicular-size:70%;
+  --os-handle-perpendicular-size-hover:100%;
+  --os-handle-perpendicular-size-active:100%;
+  --os-handle-bg:linear-gradient(180deg,var(--sb-from),var(--sb-to));
+  --os-handle-bg-hover:linear-gradient(180deg,var(--sb-from),var(--sb-to));
+  --os-handle-bg-active:linear-gradient(180deg,#f0b08a,var(--sb-active));
+  z-index:100;
+}
+.os-theme-ontap .os-scrollbar-handle{box-shadow:0 1px 6px #24332d33,inset 0 0 0 1px #ffffff59}
+
+/* Khung cuộn nhỏ */
 @media (hover:hover) and (pointer:fine){
-  /* Firefox: chỉ đổi được màu và độ rộng.
-     Phải đặt trong @supports vì Chrome sẽ bỏ qua ::-webkit-scrollbar nếu có scrollbar-color/width. */
   @supports not selector(::-webkit-scrollbar){
-    *{scrollbar-color:var(--sb-thumb-bottom) transparent}
+    .sidebar,.modal-card,.figure-lightbox-body,.question-index-grid{scrollbar-color:transparent transparent}
+    .is-scrolling.is-scrolling{scrollbar-color:var(--sb-to) transparent}
   }
 
-  /* Chrome, Edge, Safari, Cốc Cốc */
   @supports selector(::-webkit-scrollbar){
     /* styles.css đặt thin cho sidebar; trả về auto để kiểu bên dưới có hiệu lực */
     .sidebar{scrollbar-width:auto}
 
-    ::-webkit-scrollbar{width:12px;height:12px}
+    ::-webkit-scrollbar{width:10px;height:10px}
     ::-webkit-scrollbar-track{background:transparent}
-    ::-webkit-scrollbar-thumb{
-      min-height:48px;
-      border:3px solid transparent;
-      border-radius:999px;
-      background:linear-gradient(180deg,var(--sb-thumb-top),var(--sb-thumb-bottom)) padding-box;
-    }
-    ::-webkit-scrollbar-thumb:hover{border-width:2px;background:var(--sb-thumb-hover) padding-box}
-    ::-webkit-scrollbar-thumb:active{border-width:2px;background:var(--sb-thumb-active) padding-box}
     ::-webkit-scrollbar-button{display:none}
     ::-webkit-scrollbar-corner{background:transparent}
-
-    /* Khung nhỏ: mảnh hơn, chừa mép để không chạm góc bo */
-    .sidebar::-webkit-scrollbar,.modal-card::-webkit-scrollbar{width:10px}
+    ::-webkit-scrollbar-thumb,
+    .question-index-grid::-webkit-scrollbar-thumb,
+    .question-index-grid::-webkit-scrollbar-thumb:hover{
+      min-height:40px;
+      border:2px solid transparent;
+      border-radius:999px;
+      background:transparent;
+    }
+    .is-scrolling.is-scrolling::-webkit-scrollbar-thumb{
+      background:linear-gradient(180deg,var(--sb-from),var(--sb-to)) padding-box;
+    }
+    .is-scrolling.is-scrolling::-webkit-scrollbar-thumb:active{background:var(--sb-active) padding-box}
     .sidebar::-webkit-scrollbar-track,.modal-card::-webkit-scrollbar-track{margin:12px 0}
-
-    /* Danh sách số câu: giữ độ rộng cũ, đồng bộ màu */
-    .question-index-grid::-webkit-scrollbar-thumb{border:0;background:var(--sb-thumb-top)}
-    .question-index-grid::-webkit-scrollbar-thumb:hover{background:var(--sb-thumb-hover)}
   }
 }

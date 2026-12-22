@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { MotionProvider } from './motion/index.jsx';
 import './styles.css';
-import './scrollbar.css';
+import './scrollbar.js';
 
 class AppErrorBoundary extends React.Component {
   state = { error: null };
