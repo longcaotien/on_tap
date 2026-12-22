@@ -3,10 +3,11 @@ import {
   Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check, Copy, ExternalLink, Flag,
   ChevronRight, CircleHelp, Clock3, FlaskConical, GraduationCap,
   LayoutDashboard, Leaf, LogOut, Menu, Plus, Search, Settings2, ShieldCheck, ImagePlus,
-  Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole, Smartphone,
+  Sparkles, Snowflake, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole, Smartphone,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, useTilt } from './motion/index.jsx';
+import { ChristmasLights, ChristmasSnow, SantaHatBadge, SantaSleighFlyby, useChristmasEnabled } from './components/ChristmasTheme.jsx';
 import { copyTextToClipboard, detectInAppBrowser, getExternalBrowserUrl, isInAppAuthError } from './utils/inAppBrowser.js';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
@@ -168,6 +169,7 @@ function App() {
   const [showBrowserGuide, setShowBrowserGuide] = useState(false);
   const [inAppBannerDismissed, setInAppBannerDismissed] = useState(false);
   const inAppBrowser = useMemo(() => detectInAppBrowser(), []);
+  const [xmasEnabled, toggleXmas, reducedMotion] = useChristmasEnabled();
   const [syncStatus, setSyncStatus] = useState('connecting');
   const [remoteReady, setRemoteReady] = useState(false);
   const [questionOverrides, setQuestionOverrides] = useState([]);
@@ -871,11 +873,13 @@ function App() {
 
   const currentPageTitle = ({ home: 'Tổng quan', practice: 'Luyện tập', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
   if (!accessPolicyReady || !accessCheckReady) return <AccessStatusPage message="Đang kiểm tra quyền truy cập…" />;
-  if (accessDenied) return <><AccessDeniedPage email={signedInEmail} blocked={isEmailBlocked} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} onLogin={() => { setAuthError(''); setModal('login'); }} onLogout={logout} />{modal === 'login' && <LoginModal onClose={() => { setModal(''); setShowBrowserGuide(false); }} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} />}</>;
+  if (accessDenied) return <><ChristmasSnow enabled={xmasEnabled} reducedMotion={reducedMotion} /><AccessDeniedPage email={signedInEmail} blocked={isEmailBlocked} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} onLogin={() => { setAuthError(''); setModal('login'); }} onLogout={logout} />{modal === 'login' && <LoginModal onClose={() => { setModal(''); setShowBrowserGuide(false); }} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} />}</>;
   return <div className="app-shell">
+    <ChristmasSnow enabled={xmasEnabled} reducedMotion={reducedMotion} />
+    {xmasEnabled && page === 'home' && <SantaSleighFlyby />}
     <aside className={`sidebar ${mobileNav ? 'sidebar-open' : ''}`}>
       <button className="brand" onClick={() => goTo('home')} aria-label="Về trang chủ">
-        <span className="brand-mark"><BookOpen size={20} strokeWidth={2.2} /></span>
+        <span className="brand-mark">{xmasEnabled && <SantaHatBadge />}<BookOpen size={20} strokeWidth={2.2} /></span>
         <span className="brand-name">góc<span>ôn tập</span><small>STUDY CLUB · 11</small></span>
         <span className="brand-star">✳</span>
       </button>
@@ -905,6 +909,19 @@ function App() {
         <div className="top-actions">
           <label className="search-box"><Search size={16} /><input value={query} onChange={(event) => { setQuery(event.target.value); if (event.target.value) goTo('subjects'); }} placeholder="Tìm bài học..." /><kbd>⌘ K</kbd></label>
           <span className="top-divider" />
+          <button
+            type="button"
+            className={`xmas-toggle ${xmasEnabled ? 'is-on' : ''}`}
+            onClick={() => {
+              toggleXmas();
+              setToast(xmasEnabled ? 'Đã tắt hiệu ứng Giáng sinh' : 'Đã bật hiệu ứng Giáng sinh ❄');
+            }}
+            aria-pressed={xmasEnabled}
+            title={xmasEnabled ? 'Tắt hiệu ứng Giáng sinh' : 'Bật hiệu ứng Giáng sinh'}
+          >
+            <Snowflake size={15} />
+            <span className="xmas-toggle-label">Noel</span>
+          </button>
           <button className="notification-button" title="Thông báo" onClick={() => setToast('Chưa có thông báo mới.')}><Bell size={18} /><i /></button>
           {user ? <button className="top-avatar" onClick={logout} title="Đăng xuất">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || 'A').slice(0, 1).toUpperCase()}</button> : <button className="top-login" onClick={() => { setAuthError(''); setModal('login'); }}>Đăng nhập <ArrowRight size={15} /></button>}
         </div>
@@ -920,7 +937,7 @@ function App() {
         )}
         <AnimatePresence mode="wait" initial={false}>
         <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate" exit="exit">
-        {page === 'home' && <Dashboard subjects={openSubjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
+        {page === 'home' && <Dashboard subjects={openSubjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} xmasEnabled={xmasEnabled} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
         {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={openSubjects.filter((subject) => ['bio', 'biology', 'physics', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} query={query} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={activeLessons} subjects={openSubjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
@@ -942,7 +959,7 @@ function NavButton({ icon, label, selected, onClick, count }) {
   return <button className={`nav-item ${selected ? 'selected' : ''}`} onClick={onClick}>{selected && <motion.i layoutId="nav-pill" className="nav-pill" transition={navPillSpring} />}{icon}<span>{label}</span>{count !== undefined && <small>{count}</small>}</button>;
 }
 
-function Dashboard({ subjects, lessons, progress, overall, completed, onPage, onStart, onOpenSubject, onSetFilter, onQuery }) {
+function Dashboard({ subjects, lessons, progress, overall, completed, xmasEnabled, onPage, onStart, onOpenSubject, onSetFilter, onQuery }) {
   const hour = new Date().getHours();
   const greeting = hour < 11 ? 'Chào buổi sáng' : hour < 17 ? 'Chào buổi chiều' : 'Chào buổi tối';
   const day = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
@@ -951,9 +968,10 @@ function Dashboard({ subjects, lessons, progress, overall, completed, onPage, on
   useDashboardMotion(scope);
   useMagnet(heroButton);
   return <div className="dashboard-scope" ref={scope}>
-    <div className="welcome-line"><span className="eyebrow"><span className="live-dot" /> {greeting} · {day}</span><button className="quick-link" onClick={() => onPage('schedule')}>Xem lịch học <ArrowRight size={14} /></button></div>
+    <div className="welcome-line"><span className="eyebrow"><span className="live-dot" /> {greeting} · {day}</span>{xmasEnabled && <span className="xmas-greeting-pill" aria-hidden="true">✦ Giáng sinh an lành · Ôn tập thật tốt!</span>}<button className="quick-link" onClick={() => onPage('schedule')}>Xem lịch học <ArrowRight size={14} /></button></div>
     <section className="hero-card">
-      <div className="hero-copy"><span className="hero-kicker"><Sparkles size={14} /> CHẬM MÀ CHẮC</span><h1>Mỗi ngày một chút,<br /><em>giỏi hơn một chút.</em></h1><p>Gom tất cả góc ôn tập của bạn vào một nơi.<br className="desktop-only" /> Chọn môn học và bắt đầu theo nhịp riêng.</p><button className="hero-button" ref={heroButton} onClick={() => { onSetFilter('Đang mở'); onQuery(''); onPage('subjects'); }}>Khám phá môn học <ArrowRight size={16} /></button><div className="hero-footnote"><span className="avatar-stack"><i>✿</i><i>✎</i><i>☼</i></span><span>Không áp lực. Cứ tiến lên.</span></div></div>
+      {xmasEnabled && <ChristmasLights />}
+      <div className="hero-copy"><span className="hero-kicker"><Sparkles size={14} /> {xmasEnabled ? 'MÙA ĐÔNG ẤM ÁP · CHẬM MÀ CHẮC' : 'CHẬM MÀ CHẮC'}</span><h1>Mỗi ngày một chút,<br /><em>giỏi hơn một chút.</em></h1><p>Gom tất cả góc ôn tập của bạn vào một nơi.<br className="desktop-only" /> Chọn môn học và bắt đầu theo nhịp riêng.</p><button className="hero-button" ref={heroButton} onClick={() => { onSetFilter('Đang mở'); onQuery(''); onPage('subjects'); }}>Khám phá môn học <ArrowRight size={16} /></button><div className="hero-footnote"><span className="avatar-stack"><i>✿</i><i>✎</i><i>☼</i></span><span>{xmasEnabled ? 'Merry Christmas · Học vui & thi tốt nhé.' : 'Không áp lực. Cứ tiến lên.'}</span></div></div>
       <div className="hero-art" aria-hidden="true"><div className="art-sun" /><div className="art-orbit orbit-one" /><div className="art-orbit orbit-two" /><div className="art-book"><div className="book-page page-left"><i /><i /><i /></div><div className="book-page page-right"><i /><i /><i /></div><div className="book-spine" /></div><div className="art-leaf leaf-one">✳</div><div className="art-leaf leaf-two">✦</div><div className="art-label">TRANG MỚI<br /><b>CHỜ BẠN</b></div><div className="art-scribble">✧</div><div className="art-spark">✳</div></div>
       <div className="hero-paper-note"><span>HÔM NAY</span><b>là ngày tốt<br />để bắt đầu.</b><div>✦</div></div>
     </section>
