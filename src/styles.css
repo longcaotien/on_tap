@@ -471,6 +471,89 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
   .inapp-card{padding:12px}
 }
 
+/* ==================== HIỆU ỨNG MÙA GIÁNG SINH (tối ưu GPU, bật/tắt bằng data-xmas) ==================== */
+.xmas-snow-canvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+
+/* Nút bật/tắt Noel trên topbar */
+.xmas-toggle{display:inline-flex;align-items:center;gap:5px;height:31px;padding:0 10px;border:1px solid #e3e2da;border-radius:999px;background:#faf9f4;color:#8a928a;font-size:11px;font-weight:600;cursor:pointer;transition:background-color .18s ease,border-color .18s ease,color .18s ease}
+.xmas-toggle:hover{border-color:#c9d6c8;background:#f2f6f0;color:#4f6a54}
+.xmas-toggle.is-on{border-color:#e2c3be;background:#fdf2ef;color:#b24336;box-shadow:0 1px 0 #ebd1cc}
+.xmas-toggle.is-on svg{animation:xmas-snowflake-spin 16s linear infinite}
+@keyframes xmas-snowflake-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+
+/* Mũ Noel trên logo */
+[data-xmas="on"] .brand-mark{position:relative;overflow:visible}
+.xmas-santa-hat{position:absolute;top:-13px;right:-11px;width:27px;height:21px;transform:rotate(18deg);pointer-events:none;filter:drop-shadow(0 1px 1px #2f201828)}
+
+/* Ông già Noel cưỡi xe trượt tuyết & 3 tuần lộc bay ngang bầu trời sảnh */
+.xmas-santa-layer{position:fixed;left:0;right:0;top:72px;height:112px;pointer-events:none;z-index:6;overflow:hidden}
+.xmas-santa-track{position:absolute;left:0;top:0;width:320px;will-change:transform;animation:xmas-santa-fly 22s linear -1.2s infinite}
+.xmas-santa-bob{will-change:transform;animation:xmas-santa-bob 2.8s ease-in-out infinite}
+.xmas-santa-svg{display:block;width:100%;height:auto;filter:drop-shadow(0 6px 14px #3c4f411c)}
+.xmas-stardust{animation:xmas-dust-twinkle 1.8s ease-in-out infinite alternate}
+.xmas-reindeer{transform-origin:center;animation:xmas-reindeer-prance .9s ease-in-out infinite alternate}
+.xmas-reindeer.r2{animation-delay:.18s}
+.xmas-reindeer.r3{animation-delay:.36s}
+
+@keyframes xmas-santa-fly{
+  0%{transform:translate3d(-360px,8px,0) rotate(-1deg);opacity:0}
+  4%{opacity:.96}
+  50%{transform:translate3d(calc(50vw - 120px),-8px,0) rotate(1.5deg);opacity:.98}
+  92%{opacity:.96}
+  100%{transform:translate3d(calc(100vw + 80px),4px,0) rotate(-1deg);opacity:0}
+}
+@keyframes xmas-santa-bob{
+  0%,100%{transform:translate3d(0,0,0)}
+  50%{transform:translate3d(0,-9px,0)}
+}
+@keyframes xmas-dust-twinkle{
+  from{opacity:.55}
+  to{opacity:1}
+}
+@keyframes xmas-reindeer-prance{
+  from{transform:translateY(0)}
+  to{transform:translateY(-2.5px)}
+}
+
+/* Dây đèn ấm áp treo mép trên hero sảnh */
+.xmas-lights{position:absolute;left:0;right:0;top:0;height:32px;pointer-events:none;z-index:2}
+.xmas-lights svg{display:block;width:100%;height:100%}
+.xmas-bulb{position:absolute;width:8px;height:11px;margin-left:-4px;border-radius:4px 4px 5px 5px;background:var(--bulb);box-shadow:0 0 8px 2px color-mix(in srgb,var(--bulb) 55%,transparent);will-change:opacity;animation:xmas-bulb-twinkle 2.4s ease-in-out infinite alternate}
+.xmas-bulb::before{content:"";position:absolute;top:-3px;left:2px;width:4px;height:3px;border-radius:1px;background:#3f5845}
+@keyframes xmas-bulb-twinkle{
+  0%{opacity:.52}
+  50%{opacity:1}
+  100%{opacity:.68}
+}
+
+/* Lời chúc & điểm nhấn nhẹ ở sảnh + luyện tập */
+.xmas-greeting-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border:1px solid #e6cbc6;border-radius:999px;background:#fdf4f1;color:#a84134;font-size:10.5px;font-weight:600;white-space:nowrap}
+[data-xmas="on"] .hero-card{border-color:#c9d8ca;background:linear-gradient(155deg,#e2ece2 0%,#d7e5d8 60%,#eef0e5 100%)}
+[data-xmas="on"] .practice-complete-banner{border-color:#d8c5bc;background:linear-gradient(135deg,#fffbf4 0%,#f4f8f1 65%,#fdf3ef 100%)}
+
+.practice-page{position:relative}
+.practice-progress-label{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.xmas-streak-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid #e7c8c2;border-radius:999px;background:#fdf1ee;color:#b24336;font:600 9px 'Be Vietnam Pro',sans-serif;animation:xmas-streak-pop .28s cubic-bezier(.34,1.56,.64,1)}
+@keyframes xmas-streak-pop{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:scale(1)}}
+
+/* Lớp mưa tuyết / sao vàng khi hoàn thành bộ câu hỏi hoặc đạt chuỗi đúng */
+.xmas-celebration-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:20}
+.xmas-celebration-piece{position:absolute;top:0;line-height:1;font-weight:700;will-change:transform,opacity;user-select:none}
+
+@media(max-width:768px){
+  .xmas-santa-layer{top:60px;height:86px}
+  .xmas-santa-track{width:230px;animation-duration:18s}
+  .xmas-greeting-pill{display:none}
+  .xmas-toggle-label{display:none}
+  .xmas-toggle{padding:0 8px}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .xmas-santa-layer,.xmas-celebration-layer{display:none}
+  .xmas-bulb,.xmas-toggle.is-on svg,.xmas-stardust,.xmas-reindeer,.xmas-streak-badge{animation:none!important}
+}
+
+
 
 
 
