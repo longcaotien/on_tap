@@ -52,6 +52,7 @@ const subjectMeta = {
   physics: { name: 'Vật lý', color: 'blue', label: 'Vật lý 11 · 91 câu' },
   physicsExtra: { name: 'Vật lý làm thêm', color: 'teal', label: 'Vật lý làm thêm · 167 câu' },
   chemistry: { name: 'Hóa học', color: 'coral', label: 'Hóa học 11 · 90 câu' },
+  informatics: { name: 'Tin học', color: 'violet', label: 'Tin học 11 · 40 câu' },
 };
 const typeNames = { all: 'Tất cả', mcq: 'Trắc nghiệm', truefalse: 'Đúng – Sai', short: 'Trả lời ngắn' };
 const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
@@ -610,7 +611,7 @@ const QuestionRail = memo(function QuestionRail({
   );
 });
 
-export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'physicsExtra', 'chemistry'], questionOverrides = [], lessonQuestions = [], onReportQuestion, reportReady = true, reportViaEmail = false, reporterEmail = '', updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
+export default function PracticePage({ initialSubject = 'biology', initialType = 'all', allowedSubjects = ['biology', 'physics', 'physicsExtra', 'chemistry', 'informatics'], questionOverrides = [], lessonQuestions = [], onReportQuestion, reportReady = true, reportViaEmail = false, reporterEmail = '', updateVersion = '', onApplyUpdate, onExit, onSubjectChange }) {
   const availableSubjects = useMemo(() => [...new Set(allowedSubjects.filter((id) => Object.hasOwn(subjectMeta, id)))], [allowedSubjects]);
   const allQuestions = useMemo(() => {
     if (lessonQuestions.length) return lessonQuestions;

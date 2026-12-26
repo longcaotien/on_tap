@@ -3,7 +3,7 @@ import {
   Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check, Copy, ExternalLink, Flag,
   ChevronRight, CircleHelp, Clock3, FlaskConical, GraduationCap,
   LayoutDashboard, Leaf, LogOut, Menu, Plus, Search, Settings2, ShieldCheck, ImagePlus,
-  Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole, Smartphone,
+  Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole, Smartphone, Monitor,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, useTilt } from './motion/index.jsx';
@@ -21,11 +21,13 @@ const subjectDefaults = [
   { id: 'physics', title: 'Vật lý', subtitle: 'Vật lý 11 · Cuối kỳ I (2026–2027)', color: 'blue', icon: 'atom', label: 'PHYSICS', chapters: '6 chuyên đề', lessons: 91, description: 'Dao động điều hòa, sóng cơ, sóng điện từ & giao thoa (75 TN · 16 Đ/S).', url: 'https://longcaotien.github.io/on_tn_ly/', open: true, source: 'longcaotien/on_tn_ly' },
   { id: 'physicsExtra', title: 'Vật lý làm thêm', subtitle: 'Vật lý 11 · TN, Đúng/Sai & Tự luận', color: 'teal', icon: 'atom', label: 'PHYSICS+', chapters: 'Đề 2–7 + bổ sung', lessons: 167, description: 'Tổng hợp 108 câu Trắc nghiệm, 23 câu Đúng/Sai & 36 câu Tự luận/TLN có hình vẽ lại và lời giải chi tiết.', url: '', open: true, source: 'Đề ôn tập Cuối kỳ I' },
   { id: 'chem', title: 'Hóa học', subtitle: 'Hóa học 11 · Học kỳ I', color: 'coral', icon: 'flask', label: 'CHEMISTRY', chapters: 'Theo chuyên đề', lessons: 90, description: 'Trắc nghiệm và đúng – sai, có giải thích chi tiết.', url: 'https://longcaotien.github.io/on_tap_hh/', open: true, source: 'longcaotien/on_tap_hh' },
+  { id: 'informatics', title: 'Tin học', subtitle: 'Tin học 11 · Cuối học kỳ I', color: 'violet', icon: 'monitor', label: 'INFORMATICS', chapters: 'Bài 9, 11, 12, 13', lessons: 40, description: 'An toàn trên Internet, cơ sở dữ liệu và CSDL quan hệ (30 TN · 2 Đ/S · 8 trả lời ngắn).', url: '', open: true, source: 'Đề cương ôn tập cuối HK1' },
 ];
 const seedLessons = [
   { id: 'lesson-bio', subjectId: 'bio', title: 'Hệ tuần hoàn ở động vật', detail: 'Bài 10 · Ôn tập trọng tâm', kind: 'Bài học', open: true },
   { id: 'lesson-phys', subjectId: 'physics', title: 'Ôn tập Cuối kỳ 1 · Vật lý 11', detail: 'Dao động & Sóng · 75 câu trắc nghiệm · 16 đúng/sai', kind: 'Bài kiểm tra', open: true },
   { id: 'lesson-phys-extra', subjectId: 'physicsExtra', title: 'Vật lý 11 làm thêm · Đầy đủ 3 phần', detail: 'Đề 2–7 & trang bổ sung · 108 trắc nghiệm · 23 đúng/sai · 36 tự luận/TLN', kind: 'Bài tập thêm', open: true },
+  { id: 'lesson-it', subjectId: 'informatics', title: 'Tin học 11 · Ôn tập Cuối học kỳ I', detail: '30 trắc nghiệm · 2 đúng/sai · 8 trả lời ngắn', kind: 'Bài kiểm tra', open: true },
   { id: 'lesson-chem', subjectId: 'chem', title: 'Hóa học 11 · Học kỳ I', detail: '80 câu trắc nghiệm · 10 câu đúng/sai', kind: 'Bài kiểm tra', open: true },
 ];
 const SUBJECTS_KEY = 'ontap-hub-subjects-v1';
@@ -61,6 +63,7 @@ function normalizeSubjects(value) {
     if (physIndex >= 0) list.splice(physIndex + 1, 0, { ...extraDefault });
     else list.push({ ...extraDefault });
   }
+  if (!list.some((item) => item.id === 'informatics')) list.push({ ...subjectDefaults.find((item) => item.id === 'informatics') });
   return list;
 }
 function normalizeLessons(value) {
@@ -79,6 +82,7 @@ function normalizeLessons(value) {
     if (physIndex >= 0) list.splice(physIndex + 1, 0, { ...extraLesson });
     else list.push({ ...extraLesson });
   }
+  if (!list.some((item) => item.id === 'lesson-it')) list.push({ ...seedLessons.find((item) => item.id === 'lesson-it') });
   return list;
 }
 function normalizeProgress(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
@@ -122,6 +126,7 @@ function IconFor({ name, size = 22, ...props }) {
   const common = { size, strokeWidth: 1.8, ...props };
   if (name === 'leaf') return <Leaf {...common} />;
   if (name === 'atom') return <Atom {...common} />;
+  if (name === 'monitor') return <Monitor {...common} />;
   return <FlaskConical {...common} />;
 }
 function useFirebaseAuth() {
@@ -580,7 +585,7 @@ function App() {
   function launchPractice(subjectId, type = 'all', lessonQuestions = [], progressSubjectId = '') {
     const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
     const subject = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === bankSubjectId || item.id === bankSubjectId);
-    if (!subject || !subject.open || !['biology', 'physics', 'physicsExtra', 'chemistry'].includes(bankSubjectId)) {
+    if (!subject || !subject.open || !['biology', 'physics', 'physicsExtra', 'chemistry', 'informatics'].includes(bankSubjectId)) {
       setToast(subject ? `Môn ${subject.title} đang tạm khóa.` : 'Môn học này chưa có kho câu hỏi được tích hợp.');
       return false;
     }
@@ -605,7 +610,7 @@ function App() {
   }
   function openPracticeHub() {
     const current = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === practiceSubject || item.id === practiceSubject);
-    const firstOpen = subjects.find((item) => item.open && ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry'].includes(item.id));
+    const firstOpen = subjects.find((item) => item.open && ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry', 'informatics'].includes(item.id));
     if (current?.open) return openPractice(practiceSubject);
     if (firstOpen) return openPractice(firstOpen.id);
     setToast('Hiện chưa có môn học nào đang mở.');
@@ -918,7 +923,7 @@ function App() {
       <div className="sidebar-label">KHÔNG GIAN HỌC</div>
       <nav className="main-nav">
         <NavButton icon={<LayoutDashboard />} label="Tổng quan" selected={page === 'home'} onClick={() => goTo('home')} />
-        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={openPracticeHub} count={484} />
+        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={openPracticeHub} count={524} />
         <NavButton icon={<BookOpen />} label="Môn học" selected={page === 'subjects'} onClick={() => goTo('subjects')} count={subjects.length} />
         <NavButton icon={<CalendarDays />} label="Lịch kiểm tra" selected={page === 'schedule'} onClick={() => goTo('schedule')} />
         <NavButton icon={<Activity />} label="Tiến độ học" selected={page === 'stats'} onClick={() => goTo('stats')} />
@@ -957,7 +962,7 @@ function App() {
         <AnimatePresence mode="wait" initial={false}>
         <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate" exit="exit">
         {page === 'home' && <Dashboard subjects={openSubjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={openSubjects.filter((subject) => ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={openSubjects.filter((subject) => ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry', 'informatics'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} query={query} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={activeLessons} subjects={openSubjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={openSubjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
