@@ -3,6 +3,9 @@ import { isBroken } from './seal.js';
 
 const TRUSTED_HOSTS = /(^|\.)(google\.com|gstatic\.com|googleapis\.com|googletagmanager\.com|firebaseapp\.com|firebaseio\.com|firebasedatabase\.app)$/;
 
+// Các nút trả lời câu hỏi. Người thật bấm thì event.isTrusted = true; script gọi .click() thì false.
+const ANSWER_CONTROLS = '.answer-option, .tf-choices button, .check-answer-button';
+
 export function startAntiCheat({ url, user, sealedKeys, onBanned }) {
   const events = [];
   const seen = new Set();
@@ -40,10 +43,20 @@ export function startAntiCheat({ url, user, sealedKeys, onBanned }) {
     timer = window.setTimeout(send, 800);
   }
 
+  // Chặn ở window (pha capture) nên đáp án không được ghi nhận, kể cả khi máy chủ lỗi.
+  const onClick = (event) => {
+    if (event.isTrusted || !event.target.closest?.(ANSWER_CONTROLS)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    report('bot_click', 'script tự bấm đáp án');
+  };
+  window.addEventListener('click', onClick, true);
+
   const observer = new MutationObserver((mutations) => {
     for (const { addedNodes } of mutations) {
-      for (const node of addedNodes) {
-        if (node.nodeName !== 'SCRIPT') continue;
+      // Xét cả script nằm bên trong thẻ bọc nó.
+      const scripts = [...addedNodes].flatMap((added) => (added.nodeName === 'SCRIPT' ? [added] : [...(added.querySelectorAll?.('script') || [])]));
+      for (const node of scripts) {
         if (!node.src) {
           if (node.textContent.trim()) report('script_injected', `inline: ${node.textContent.trim().slice(0, 190)}`);
           continue;
@@ -72,5 +85,6 @@ export function startAntiCheat({ url, user, sealedKeys, onBanned }) {
     window.clearTimeout(timer);
     window.clearInterval(interval);
     observer.disconnect();
+    window.removeEventListener('click', onClick, true);
   };
 }

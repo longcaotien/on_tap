@@ -1,6 +1,6 @@
 // Máy chủ chống gian lận: giữ khóa AI, xác minh người dùng, hỏi AI và ghi lệnh chặn.
 const JWK_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
-const EVENT_TYPES = ['script_injected', 'data_tampered'];
+const EVENT_TYPES = ['script_injected', 'data_tampered', 'bot_click'];
 
 const enc = new TextEncoder();
 const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -104,10 +104,13 @@ export default {
       const existing = await fetch(entryUrl, { headers: auth });
       if (existing.ok && (await existing.json()).fields?.decision?.stringValue === 'block') return reply(200, { banned: true });
 
-      // Dữ liệu bị sửa tay là vi phạm rõ ràng: chặn luôn, không phụ thuộc AI. AI chỉ xét script lạ.
-      const verdict = events.some((event) => event.type === 'data_tampered')
-        ? { ban: true, reason: 'Dữ liệu tiến độ bị sửa tay ngoài ứng dụng.' }
-        : await askAI(env, events);
+      // Vi phạm rõ ràng thì chặn luôn, không phụ thuộc AI. AI chỉ xét script lạ.
+      const clear = {
+        data_tampered: 'Dữ liệu tiến độ bị sửa tay ngoài ứng dụng.',
+        bot_click: 'Dùng script tự động chọn đáp án.',
+      };
+      const hit = events.find((event) => Object.hasOwn(clear, event.type));
+      const verdict = hit ? { ban: true, reason: clear[hit.type] } : await askAI(env, events);
       const now = new Date().toISOString();
       const logged = await fetch(`${root}/securityEvents`, {
         method: 'POST', headers: auth,
