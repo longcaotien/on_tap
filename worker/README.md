@@ -1,6 +1,6 @@
 # Máy chủ chống gian lận (Cloudflare Worker)
 
-Trình duyệt gửi tín hiệu (F12, script lạ, sửa thuộc tính trang) tới Worker. Worker xác minh đăng nhập Firebase,
+Trình duyệt gửi tín hiệu (script lạ được chèn vào, dữ liệu tiến độ bị sửa tay; mở F12 không tính) tới Worker. Worker xác minh đăng nhập Firebase,
 hỏi AI, và nếu AI quyết định chặn thì ghi `accessEntries/<email>` = `block`. Nhật ký nằm ở collection `securityEvents`.
 
 ## Cài đặt
@@ -24,5 +24,5 @@ Không commit khóa API hay file JSON service account.
 ## Giới hạn
 - Chỉ xử lý tài khoản đã đăng nhập. Người chưa đăng nhập (hoặc đăng xuất) không bị chặn ở chế độ mở cho tất cả.
   Muốn chặn chặt hơn, chọn chế độ "chỉ email được duyệt".
-- Phát hiện F12 chỉ là phỏng đoán: DevTools tách cửa sổ, mở sẵn từ trước, hoặc mở từ menu có thể lọt.
+- Chưa phát hiện được việc sửa chữ/HTML trong tab Elements hay ghi đè tệp trong tab Sources.
 - Người rành kỹ thuật có thể chặn request gửi tới Worker hoặc sửa mã đã tải về. Đây là răn đe, không phải bảo mật.

@@ -12,6 +12,7 @@ import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
 import { animate, stagger } from 'animejs';
 import { startAntiCheat } from './security/antiCheat.js';
+import { seal } from './security/seal.js';
 const PracticePage = lazy(() => import('./Practice.jsx'));
 const QuestionAdminPage = lazy(() => import('./QuestionAdmin.jsx'));
 
@@ -101,7 +102,10 @@ function useSyncedLocalState(key, fallback, normalize) {
   useEffect(() => {
     try {
       const serialized = JSON.stringify(value);
-      if (localStorage.getItem(key) !== serialized) localStorage.setItem(key, serialized);
+      if (localStorage.getItem(key) !== serialized) {
+        localStorage.setItem(key, serialized);
+        seal(key, serialized);
+      }
     } catch (error) {
       console.warn(`Could not persist ${key}`, error);
     }
@@ -482,7 +486,7 @@ function App() {
     const url = import.meta.env.VITE_SECURITY_URL;
     if (!url || admin || accessDenied || !user?.getIdToken) return undefined;
     // Lệnh chặn được Worker ghi vào Firestore; listener accessEntries sẽ tự hiện màn hình bị chặn.
-    return startAntiCheat({ url, user, onBanned: () => setToast('Tài khoản đã bị chặn do vi phạm quy định.') });
+    return startAntiCheat({ url, user, sealedKeys: [PROGRESS_KEY], onBanned: () => setToast('Tài khoản đã bị chặn do vi phạm quy định.') });
   }, [user, admin, accessDenied]);
 
   useEffect(() => {
