@@ -104,7 +104,10 @@ export default {
       const existing = await fetch(entryUrl, { headers: auth });
       if (existing.ok && (await existing.json()).fields?.decision?.stringValue === 'block') return reply(200, { banned: true });
 
-      const verdict = await askAI(env, events);
+      // Dữ liệu bị sửa tay là vi phạm rõ ràng: chặn luôn, không phụ thuộc AI. AI chỉ xét script lạ.
+      const verdict = events.some((event) => event.type === 'data_tampered')
+        ? { ban: true, reason: 'Dữ liệu tiến độ bị sửa tay ngoài ứng dụng.' }
+        : await askAI(env, events);
       const now = new Date().toISOString();
       const logged = await fetch(`${root}/securityEvents`, {
         method: 'POST', headers: auth,

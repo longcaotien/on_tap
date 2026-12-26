@@ -7,6 +7,8 @@ export function startAntiCheat({ url, user, sealedKeys, onBanned }) {
   const events = [];
   const seen = new Set();
   let timer;
+  let retries = 0;
+  let stopped = false;
 
   async function send() {
     try {
@@ -16,8 +18,17 @@ export function startAntiCheat({ url, user, sealedKeys, onBanned }) {
         headers: { Authorization: `Bearer ${await user.getIdToken()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ events }),
       });
-      if (response.ok && (await response.json()).banned) onBanned();
-    } catch { /* Máy chủ không phản hồi: không làm gián đoạn việc học. */ }
+      if (!response.ok) throw new Error(`security ${response.status}`);
+      if ((await response.json()).banned) onBanned();
+      retries = 0;
+    } catch {
+      // Gửi lỗi thì thử lại tối đa 3 lần; không làm gián đoạn việc học.
+      if (!stopped && retries < 3) {
+        retries += 1;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(send, retries * 5000);
+      }
+    }
   }
 
   // Mỗi loại tín hiệu chỉ báo một lần trong một phiên để tránh tốn lượt gọi AI.
@@ -57,6 +68,7 @@ export function startAntiCheat({ url, user, sealedKeys, onBanned }) {
   const interval = window.setInterval(checkData, 3000);
 
   return () => {
+    stopped = true;
     window.clearTimeout(timer);
     window.clearInterval(interval);
     observer.disconnect();
