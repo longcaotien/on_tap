@@ -106,13 +106,10 @@ export function RollingValue({ value, direction = 1, className = '' }) {
 }
 
 const SPARK_COLORS = ['#6e9670', '#edc479', '#8fb390', '#e07b4d', '#b8cfa9', '#d2a255'];
-const XMAS_SPARK_COLORS = ['#c9493b', '#4d8a5c', '#e9b85b', '#7fb4d6', '#d86e5c', '#f0c874'];
 const DESKTOP_GLYPHS = ['•', '✦', '•', '✳', '•', '✦', '•', '•'];
-const XMAS_DESKTOP_GLYPHS = ['❄', '✦', '•', '✧', '❄', '•', '✦', '•'];
 const MOBILE_DOTS = ['•', '•', '•', '•', '•'];
-const XMAS_MOBILE_GLYPHS = ['❄', '•', '✦', '•', '•'];
 
-/** Bắn hạt chấm nhẹ khi trả lời đúng (tự chuyển thành tuyết & sao Giáng sinh khi bật mùa lễ). */
+/** Bắn hạt chấm nhẹ khi trả lời đúng. */
 export function spawnSparkBurst(originEl, hostEl) {
   if (!originEl) return undefined;
   const host = hostEl || originEl.offsetParent || originEl.parentElement || document.body;
@@ -121,11 +118,8 @@ export function spawnSparkBurst(originEl, hostEl) {
   if (!originRect.width && !originRect.height) return undefined;
 
   const compact = isCompactTouchDevice();
-  const xmas = typeof document !== 'undefined' && document.documentElement.dataset.xmas === 'on';
-  const palette = xmas ? XMAS_SPARK_COLORS : SPARK_COLORS;
-  const glyphs = xmas
-    ? (compact ? XMAS_MOBILE_GLYPHS : XMAS_DESKTOP_GLYPHS)
-    : (compact ? MOBILE_DOTS : DESKTOP_GLYPHS);
+  const palette = SPARK_COLORS;
+  const glyphs = compact ? MOBILE_DOTS : DESKTOP_GLYPHS;
 
   const layer = document.createElement('span');
   layer.className = 'spark-burst-layer';

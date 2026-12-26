@@ -7,7 +7,6 @@ import 'katex/dist/katex.min.css';
 import { Figure as ChemFigure } from './integrated/ChemFigures.tsx';
 import { PhysicsFigure } from './integrated/PhysicsFigures.tsx';
 import { PhysicsExtraFigure } from './integrated/PhysicsExtraFigures.tsx';
-import { isChristmasActive, spawnFestiveSnowDrift } from './components/ChristmasTheme.jsx';
 import bank from './data/questionBank.json';
 import {
   RollingValue,
@@ -648,7 +647,6 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const [latestOutcome, setLatestOutcome] = useState(null);
   const [streak, setStreak] = useState(0);
   const streakRef = useRef(0);
-  const prevDoneRef = useRef(false);
   const [answers, setAnswers] = useState({});
   const [tfDraft, setTfDraft] = useState({});
   const [shortDraft, setShortDraft] = useState('');
@@ -701,14 +699,6 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     [answers],
   );
   const isAllDone = filtered.length > 0 && answered === filtered.length;
-  useEffect(() => {
-    const justFinished = isAllDone && !prevDoneRef.current;
-    prevDoneRef.current = isAllDone;
-    if (justFinished && isChristmasActive()) {
-      return spawnFestiveSnowDrift(scopeRef.current, 32);
-    }
-    return undefined;
-  }, [isAllDone]);
   const accuracy = filtered.length ? Math.round((correctCount / filtered.length) * 100) : 0;
   const canRestart = answered > 0 || index > 0 || customOrder !== null;
   const countByType = useMemo(() => {
@@ -790,9 +780,6 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
       const next = streakRef.current + 1;
       streakRef.current = next;
       setStreak(next);
-      if (isChristmasActive() && next >= 3 && (next === 3 || next % 5 === 0)) {
-        spawnFestiveSnowDrift(stageRef.current || scopeRef.current, 18);
-      }
     } else {
       streakRef.current = 0;
       setStreak(0);
@@ -1122,11 +1109,6 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
           <div>
             <span className="practice-progress-label">
               {meta.name} · {kind === 'all' ? 'Hỗn hợp' : typeNames[kind]}
-              {streak >= 2 && isChristmasActive() && (
-                <span className="xmas-streak-badge" key={streak}>
-                  ❄ Chuỗi {streak} câu đúng
-                </span>
-              )}
             </span>
             <b>
               {filtered.length ? (
