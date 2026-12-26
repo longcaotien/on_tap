@@ -532,3 +532,26 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
 .admin-row.is-removed strong{color:#7b8279;font-weight:600}
 .admin-row-icon.gray{background:#ecebe5;color:#83867e}
 .admin-restore-item{flex:none;white-space:nowrap}
+
+/* ===== Khung ảnh đại diện (avatar) — gọn và có viền sáng ===== */
+.user-avatar,.top-avatar{
+  position:relative;padding:0;isolation:isolate;
+  width:33px;height:33px;border-radius:50%;
+  border:1px solid #e6d8bd;
+  background:linear-gradient(150deg,#f7eddc,#e6d3b1);
+  color:#6a5a40;font-family:var(--serif);font-weight:700;
+  box-shadow:0 0 0 2px #fbfaf6,0 2px 6px #352e201f;
+  transition:box-shadow .22s ease,transform .22s ease,border-color .22s ease;
+  overflow:hidden;
+}
+.user-avatar b,.top-avatar b{font:700 14px/1 var(--serif);letter-spacing:-.4px;color:#6a5a40;user-select:none}
+.user-avatar img,.top-avatar img{display:block;width:100%;height:100%;object-fit:cover;object-position:center;background:#fffefa}
+/* Có ảnh thật: nền trắng để PNG trong suốt không bị loang màu be của khung */
+.user-avatar.has-photo,.top-avatar.has-photo{background:#fffefa;border-color:#e7e0d1}
+/* Vòng sáng mảnh phía trong giúp ảnh trông được "đóng khung" thay vì dán vào nền */
+.user-avatar::after,.top-avatar::after{content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff8c;pointer-events:none}
+.top-avatar{width:34px;height:34px;border-color:#e5dfd3}
+.top-avatar:hover,.top-avatar:focus-visible{border-color:#c9d3c6;box-shadow:0 0 0 2px #fbfaf6,0 0 0 3px #dbe5d7,0 4px 12px #352e2026;transform:translateY(-1px)}
+.user-avatar.guest-avatar{background:linear-gradient(150deg,#f2f5ee,#e2e9df);border-color:#dde4d8;color:#5f7568}
+.sidebar-user:hover .user-avatar{border-color:#d8c7a4;box-shadow:0 0 0 2px #fbfaf6,0 3px 9px #352e2024;transform:translateY(-1px)}
+@media(max-width:620px){.top-avatar{width:31px;height:31px}.user-avatar{width:31px;height:31px}}
