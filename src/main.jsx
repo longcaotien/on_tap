@@ -2,6 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { MotionProvider } from './motion/index.jsx';
+import { ConfirmProvider } from './ui/confirm.jsx';
 import './styles.css';
 import './scrollbar.js';
 
@@ -58,5 +59,5 @@ if (root) {
     currentUrl.searchParams.delete('_boot');
     window.history.replaceState({}, '', currentUrl.href);
   }
-  createRoot(root).render(<React.StrictMode><AppErrorBoundary><MotionProvider><App /></MotionProvider></AppErrorBoundary></React.StrictMode>);
+  createRoot(root).render(<React.StrictMode><AppErrorBoundary><ConfirmProvider><MotionProvider><App /></MotionProvider></ConfirmProvider></AppErrorBoundary></React.StrictMode>);
 }

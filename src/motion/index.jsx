@@ -156,3 +156,37 @@ export function useMagnet(ref, strength = 0.22) {
     return () => mm.revert();
   }, [ref, strength]);
 }
+
+/**
+ * Hiệu ứng mở cho các khối nội dung của một trang/tab.
+ *
+ * Chỉ animate `opacity` (không dùng transform). Lý do: một `transform` còn sót lại
+ * trên phần tử cha sẽ tạo containing block mới, khiến mọi modal `position: fixed`
+ * bên trong bị đặt sai chỗ (thường ra ngoài màn hình) và backdrop chặn hết cú bấm —
+ * đây chính là lỗi "bấm nút không được" ở trang quản trị.
+ *
+ * GSAP `clearProps` bảo đảm không để lại style nội tuyến sau khi chạy xong.
+ */
+export function usePanelEntrance(containerRef, key, { selector = null, enabled = true } = {}) {
+  useLayoutEffect(() => {
+    if (!enabled) return undefined;
+    const container = containerRef?.current;
+    if (!container) return undefined;
+    const targets = selector
+      ? Array.from(container.querySelectorAll(selector))
+      : Array.from(container.children);
+    if (!targets.length) return undefined;
+    const tween = gsap.from(targets, {
+      opacity: 0,
+      duration: 0.34,
+      stagger: 0.028,
+      ease: 'power2.out',
+      clearProps: 'opacity',
+      overwrite: 'auto',
+    });
+    return () => {
+      tween.kill();
+      gsap.set(targets, { clearProps: 'opacity' });
+    };
+  }, [containerRef, key, selector, enabled]);
+}

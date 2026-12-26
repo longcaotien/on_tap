@@ -6,11 +6,12 @@ import {
   Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole, Smartphone, Monitor,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, useTilt } from './motion/index.jsx';
+import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, usePanelEntrance, useTilt } from './motion/index.jsx';
 import { copyTextToClipboard, detectInAppBrowser, getExternalBrowserUrl, isInAppAuthError } from './utils/inAppBrowser.js';
+import { scrollPageToTop } from './utils/pageScroll.js';
+import { useConfirm } from './ui/confirm.jsx';
 import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
-import { animate, stagger } from 'animejs';
 import { startAntiCheat } from './security/antiCheat.js';
 import { seal } from './security/seal.js';
 const PracticePage = lazy(() => import('./Practice.jsx'));
@@ -58,12 +59,12 @@ function normalizeSubjects(value) {
     }
     return item;
   });
-  if (!list.some((item) => item.id === 'physicsExtra') && extraDefault) {
-    const physIndex = list.findIndex((item) => item.id === 'physics');
-    if (physIndex >= 0) list.splice(physIndex + 1, 0, { ...extraDefault });
-    else list.push({ ...extraDefault });
-  }
-  if (!list.some((item) => item.id === 'informatics')) list.push({ ...subjectDefaults.find((item) => item.id === 'informatics') });
+  /*
+   * Trước đây khối này tự thêm lại "Vật lý làm thêm" và "Tin học" mỗi khi chuẩn hoá dữ liệu.
+   * Vì chuẩn hoá chạy cả trên dữ liệu Firestore, quản trị viên xoá môn → vòng đồng bộ kế tiếp
+   * thêm lại và ghi đè lên máy chủ, nên "xóa không được". Giờ chỉ nâng cấp dữ liệu cũ
+   * (map ở trên) và dùng danh sách mặc định khi chưa có dữ liệu nào.
+   */
   return list;
 }
 function normalizeLessons(value) {
@@ -77,15 +78,70 @@ function normalizeLessons(value) {
     }
     return item;
   });
-  if (!list.some((item) => item.id === 'lesson-phys-extra') && extraLesson) {
-    const physIndex = list.findIndex((item) => item.id === 'lesson-phys');
-    if (physIndex >= 0) list.splice(physIndex + 1, 0, { ...extraLesson });
-    else list.push({ ...extraLesson });
-  }
-  if (!list.some((item) => item.id === 'lesson-it')) list.push({ ...seedLessons.find((item) => item.id === 'lesson-it') });
+  // Như normalizeSubjects: không thêm lại bài đã bị quản trị viên xoá.
   return list;
 }
 function normalizeProgress(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+
+/*
+ * Firestore Rules của `questionOverrides` chỉ chấp nhận đúng danh sách trường dưới đây
+ * (`request.resource.data.keys().hasOnly([...])`). Chỉ cần gửi kèm một trường lạ —
+ * ví dụ `explanationFigure` có trong 7 câu Hóa học của ngân hàng đề — là TOÀN BỘ lần ghi
+ * bị từ chối, nên nút "Tạm đóng"/"Bật lại"/"Lưu câu hỏi" trông như bấm không có tác dụng.
+ */
+const QUESTION_OVERRIDE_FIELDS = ['id', 'subject', 'type', 'topic', 'number', 'prompt', 'options', 'answer', 'sampleAnswer', 'explanation', 'figure', 'rawHtml', 'deleted', 'topicKey', 'statements', 'items', 'maxChoices'];
+
+/** Bỏ toàn bộ giá trị undefined (Firestore từ chối field undefined) nhưng giữ FieldValue/Timestamp. */
+function stripUndefinedDeep(value) {
+  if (Array.isArray(value)) return value.map((entry) => stripUndefinedDeep(entry) ?? null);
+  if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const next = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (entry === undefined) continue;
+      next[key] = stripUndefinedDeep(entry);
+    }
+    return next;
+  }
+  return value;
+}
+
+function buildQuestionOverridePayload(question, figure) {
+  const source = { ...question, figure };
+  const payload = {};
+  for (const field of QUESTION_OVERRIDE_FIELDS) {
+    const value = source[field];
+    if (value === undefined) continue;
+    payload[field] = value;
+  }
+  payload.deleted = Boolean(question.deleted);
+  return stripUndefinedDeep(payload);
+}
+
+/** Ghi Firestore có thể treo vô hạn khi mất mạng → chặn bằng giới hạn thời gian. */
+function withTimeout(promise, ms, label = 'timeout') {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(label), { code: 'deadline-exceeded' })), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function describeQuestionWriteError(error) {
+  const code = String(error?.code || '').toLowerCase();
+  const message = String(error?.message || '').toLowerCase();
+  if (code.includes('permission-denied') || code.includes('permission_denied')) {
+    return 'Firestore từ chối quyền ghi (permission-denied). Kiểm tra: tài khoản quản trị đã xác minh email, email khớp VITE_ADMIN_EMAIL, và Rules của questionOverrides đã được triển khai (npx firebase-tools deploy --only firestore:rules).';
+  }
+  if (code.includes('unauthenticated')) return 'Phiên đăng nhập Firebase đã hết hạn. Tải lại trang rồi đăng nhập lại bằng tài khoản quản trị.';
+  if (code.includes('resource-exhausted') || message.includes('quota')) return 'Firestore đã hết hạn mức (resource-exhausted). Chờ hạn mức miễn phí được làm mới rồi thử lại.';
+  if (code.includes('unavailable') || code.includes('network') || message.includes('offline')) return 'Không kết nối được Firestore. Thay đổi chưa được gửi lên máy chủ — kiểm tra mạng rồi thử lại.';
+  if (code.includes('invalid-argument')) return 'Dữ liệu câu hỏi không hợp lệ với Firestore (invalid-argument). Tải lại trang để nhận dữ liệu mới rồi sửa lại.';
+  if (error?.message) return `Không lưu được thay đổi: ${error.message}`;
+  return 'Không lưu được thay đổi câu hỏi.';
+}
+
 function hasGoogleLogin(user) {
   return Boolean(user?.email && user.emailVerified && user.providerData?.some((provider) => provider.providerId === 'google.com'));
 }
@@ -220,8 +276,11 @@ function App() {
   const remoteListening = useRef(false);
   const writeSequence = useRef(0);
   const currentPageRef = useRef(page);
+  const pageContentRef = useRef(null);
   const presenceHeartbeatRef = useRef(null);
   currentPageRef.current = page;
+  const confirm = useConfirm();
+  usePanelEntrance(pageContentRef, page, { enabled: accessPolicyReady && accessCheckReady });
   const { auth, db, firestoreApi, storage, storageApi, realtimeDb, realtimeApi, user, setUser, ready: authReady } = useFirebaseAuth();
   const admin = user?.email?.toLowerCase() === ADMIN_EMAIL || user?.email === 'preview@ontap.local';
   const firestoreAdmin = user?.email?.toLowerCase() === ADMIN_EMAIL && user?.emailVerified === true;
@@ -258,20 +317,6 @@ function App() {
     const timer = window.setTimeout(() => applyReleaseUpdate(updateVersion), 1000);
     return () => window.clearTimeout(timer);
   }, [updateVersion, page]);
-  useEffect(() => {
-    if (page === 'practice') return undefined;
-    const pageContent = document.querySelector('.page-content');
-    const sections = pageContent ? Array.from(pageContent.children) : [];
-    if (!sections.length) return undefined;
-    const entrance = animate(sections, {
-      opacity: [0, 1],
-      y: [16, 0],
-      delay: stagger(42),
-      duration: 480,
-      ease: 'outQuint',
-    });
-    return () => entrance.cancel();
-  }, [page]);
   useEffect(() => {
     if (!authReady) return;
     if (!db) {
@@ -580,7 +625,9 @@ function App() {
     setPage(nextPage);
     setMobileNav(false);
     const isMobile = window.matchMedia?.('(max-width: 850px), (pointer: coarse)').matches;
-    window.scrollTo({ top: 0, behavior: isMobile ? 'auto' : 'smooth' });
+    // Dùng helper vì OverlayScrollbars biến <body> thành khung cuộn thật:
+    // window.scrollTo() không có tác dụng trong trường hợp đó.
+    scrollPageToTop(isMobile ? 'auto' : 'smooth');
   }
   function launchPractice(subjectId, type = 'all', lessonQuestions = [], progressSubjectId = '') {
     const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
@@ -680,8 +727,13 @@ function App() {
       throw error;
     }
   }
-  async function saveQuestion(question, imageFile) {
-    if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Cần đăng nhập quản trị và kết nối Firestore để lưu câu hỏi.');
+  async function saveQuestion(question, imageFile, successMessage = 'Đã lưu câu hỏi; người học sẽ nhận nội dung mới ngay khi kết nối.') {
+    if (!firestoreAdmin) {
+      throw new Error('Tài khoản hiện tại chưa có quyền ghi câu hỏi. Đăng nhập bằng đúng email quản trị đã xác minh (VITE_ADMIN_EMAIL) rồi thử lại.');
+    }
+    if (!db || !firestoreApi) throw new Error('Chưa kết nối được Firestore. Kiểm tra mạng và cấu hình Firebase rồi thử lại.');
+    const id = String(question?.id || '').trim();
+    if (!id) throw new Error('Câu hỏi thiếu mã định danh (id) nên chưa thể lưu.');
     const { doc, serverTimestamp, setDoc } = firestoreApi;
     let figure = question.figure || null;
     if (imageFile) {
@@ -690,9 +742,21 @@ function App() {
     } else if (question.imageUrl) {
       figure = { kind: 'image', url: question.imageUrl };
     }
-    const { imageUrl, ...questionData } = question;
-    await setDoc(doc(db, 'questionOverrides', question.id), { ...questionData, figure, updatedAt: serverTimestamp() });
-    setToast('Đã lưu câu hỏi; người học sẽ nhận nội dung mới ngay khi kết nối.');
+    // Chỉ gửi đúng bộ trường mà Firestore Rules cho phép; trường lạ sẽ làm hỏng cả lần ghi.
+    const payload = { ...buildQuestionOverridePayload(question, figure), updatedAt: serverTimestamp() };
+    try {
+      await withTimeout(setDoc(doc(db, 'questionOverrides', id), payload), 20_000);
+      setToast(successMessage);
+    } catch (error) {
+      console.error('Question override save failed', error);
+      // Mất mạng: Firestore vẫn xếp thay đổi vào hàng đợi cục bộ và sẽ gửi lại sau.
+      if (String(error?.code || '').includes('deadline-exceeded')) {
+        setToast('Đã ghi thay đổi trên thiết bị nhưng máy chủ chưa xác nhận (mạng chậm). Kiểm tra lại sau ít giây.');
+        return payload;
+      }
+      throw new Error(describeQuestionWriteError(error));
+    }
+    return payload;
   }
   async function reportQuestion(question, reason, details) {
     const email = String(user?.email || '').trim().slice(0, 254);
@@ -858,36 +922,72 @@ function App() {
     if (!db || !firestoreApi || !firestoreAdmin) throw new Error('Cần quyền quản trị viên đã xác minh.');
     if (!entryId) return;
     const { deleteDoc, doc } = firestoreApi;
-    await deleteDoc(doc(db, 'activeSessions', entryId));
+    try {
+      await withTimeout(deleteDoc(doc(db, 'activeSessions', entryId)), 20_000);
+    } catch (error) {
+      if (String(error?.code || '').includes('deadline-exceeded')) {
+        setToast('Đã xóa trên thiết bị nhưng máy chủ chưa xác nhận (mạng chậm).');
+        return;
+      }
+      throw new Error(describeQuestionWriteError(error));
+    }
     setToast('Đã xóa email khỏi lịch sử hoạt động.');
   }
   async function resolveQuestionReport(report, status = 'reviewed', reviewNote = '') {
     if (!firestoreAdmin) throw new Error('Bạn chưa có quyền xử lý báo cáo.');
-    if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
-      const { ref, serverTimestamp, update } = realtimeApi;
-      await update(ref(realtimeDb, `questionReports/${report.id}`), { status, reviewNote: String(reviewNote).slice(0, 1000), reviewedAt: serverTimestamp() });
-      return;
+    const payload = { status, reviewNote: String(reviewNote).slice(0, 1000) };
+    try {
+      if (USE_REALTIME_REPORTS && realtimeDb && realtimeApi) {
+        const { ref, serverTimestamp, update } = realtimeApi;
+        await withTimeout(
+          update(ref(realtimeDb, `questionReports/${report.id}`), { ...payload, reviewedAt: serverTimestamp() }),
+          20_000,
+        );
+        setToast('Đã cập nhật trạng thái báo cáo.');
+        return;
+      }
+      if (!db || !firestoreApi) throw new Error('Chưa kết nối database nhận báo cáo.');
+      const { doc, serverTimestamp, updateDoc } = firestoreApi;
+      await withTimeout(
+        updateDoc(doc(db, 'questionReports', report.id), { ...payload, reviewedAt: serverTimestamp() }),
+        20_000,
+      );
+      setToast('Đã cập nhật trạng thái báo cáo.');
+    } catch (error) {
+      if (String(error?.code || '').includes('deadline-exceeded')) {
+        setToast('Đã ghi trên thiết bị nhưng máy chủ chưa xác nhận (mạng chậm). Kiểm tra lại sau ít giây.');
+        return;
+      }
+      throw new Error(describeQuestionWriteError(error));
     }
-    if (!db || !firestoreApi) throw new Error('Chưa kết nối database nhận báo cáo.');
-    const { doc, serverTimestamp, updateDoc } = firestoreApi;
-    await updateDoc(doc(db, 'questionReports', report.id), { status, reviewNote: String(reviewNote).slice(0, 1000), reviewedAt: serverTimestamp() });
   }
   async function archiveQuestion(question) {
-    await saveQuestion({ ...question, deleted: true });
-    setToast('Đã tạm đóng câu hỏi; học sinh sẽ không thấy cho tới khi bạn bật lại.');
+    return saveQuestion({ ...question, deleted: true }, undefined, 'Đã tạm đóng câu hỏi; học sinh sẽ không thấy cho tới khi bạn bật lại.');
   }
   async function restoreQuestion(question) {
-    await saveQuestion({ ...question, deleted: false });
-    setToast('Đã bật lại câu hỏi lên website.');
+    return saveQuestion({ ...question, deleted: false }, undefined, 'Đã bật lại câu hỏi lên website.');
   }
-  function removeSubject(subject) {
-    if (!window.confirm(`Xóa môn “${subject.title}” khỏi bảng điều khiển?`)) return;
+  async function removeSubject(subject) {
+    const confirmed = await confirm({
+      title: `Xóa môn “${subject.title}”?`,
+      message: 'Môn học sẽ bị gỡ khỏi bảng điều khiển và khỏi danh sách công khai. Bạn vẫn có thể thêm lại sau.',
+      confirmLabel: 'Xóa môn học',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setSubjects((current) => current.filter((item) => item.id !== subject.id));
     setToast('Đã xóa môn học khỏi danh sách');
   }
-  function removeLesson(lesson) {
-    if (!window.confirm(`Xóa “${lesson.title}”?`)) return;
-    setLessons((current) => current.filter((item) => item.id !== lesson.id)); setToast('Đã xóa bài');
+  async function removeLesson(lesson) {
+    const confirmed = await confirm({
+      title: `Xóa “${lesson.title}”?`,
+      message: 'Bài học và toàn bộ câu hỏi đi kèm sẽ bị gỡ khỏi lịch học.',
+      confirmLabel: 'Xóa bài',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    setLessons((current) => current.filter((item) => item.id !== lesson.id));
+    setToast('Đã xóa bài');
   }
   function startLesson(lesson) {
     const subject = subjects.find((item) => item.id === lesson.subjectId);
@@ -908,7 +1008,17 @@ function App() {
     }));
     openPractice(subject.id, 'all', lessonQuestions, subject.id);
   }
-  function resetProgress() { if (window.confirm('Đặt lại tiến độ trên thiết bị này?')) { setProgress({}); setToast('Đã đặt lại tiến độ'); } }
+  async function resetProgress() {
+    const confirmed = await confirm({
+      title: 'Đặt lại tiến độ?',
+      message: 'Toàn bộ số câu đã luyện trên thiết bị này sẽ về 0. Nội dung câu hỏi không thay đổi.',
+      confirmLabel: 'Đặt lại',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
+    setProgress({});
+    setToast('Đã đặt lại tiến độ');
+  }
 
   const currentPageTitle = ({ home: 'Tổng quan', practice: 'Luyện tập', subjects: 'Môn học', schedule: 'Lịch kiểm tra', stats: 'Tiến độ học tập', admin: 'Quản trị' })[page];
   if (!accessPolicyReady || !accessCheckReady) return <AccessStatusPage message="Đang kiểm tra quyền truy cập…" />;
@@ -950,7 +1060,7 @@ function App() {
           {user ? <button className="top-avatar" onClick={logout} title="Đăng xuất">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || 'A').slice(0, 1).toUpperCase()}</button> : <button className="top-login" onClick={() => { setAuthError(''); setModal('login'); }}>Đăng nhập <ArrowRight size={15} /></button>}
         </div>
       </header>
-      <div className="page-content">
+      <div className="page-content" ref={pageContentRef}>
         {!user && inAppBrowser.isInApp && !inAppBannerDismissed && (
           <InAppBrowserNotice
             browser={inAppBrowser}
@@ -959,8 +1069,10 @@ function App() {
             onDismiss={() => setInAppBannerDismissed(true)}
           />
         )}
-        <AnimatePresence mode="wait" initial={false}>
-        <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate" exit="exit">
+        {/* Không bọc AnimatePresence: chế độ "wait" gỡ trang cũ trước khi gắn trang mới,
+            khiến chiều cao tài liệu về 0 trong ~80ms → trình duyệt kéo vị trí cuộn lên đầu
+            và người dùng thấy trang "nhảy". Chỉ animate lúc vào trang là đủ. */}
+        <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate">
         {page === 'home' && <Dashboard subjects={openSubjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
         {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={openSubjects.filter((subject) => ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry', 'informatics'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} query={query} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
@@ -968,7 +1080,6 @@ function App() {
         {page === 'stats' && <StatsPage subjects={openSubjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
         {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} activeUsers={activeUsers} activeUsersError={activeUsersError} onSetUserAccess={setUserAccessDecision} onDeleteUserHistory={deleteUserHistory} accessPolicy={accessPolicy} accessEntries={accessEntries} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onRestoreQuestion={restoreQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
         </motion.div>
-        </AnimatePresence>
       </div>
       <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 484 câu từ 4 mục (gồm 167 câu Vật lý làm thêm: 108 TN, 23 Đ/S, 36 TL/TLN).')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
@@ -1069,12 +1180,11 @@ function AdminPage({
 }) {
   const [tab, setTab] = useState('subjects');
   const adminPanelRef = useRef(null);
-  useEffect(() => {
-    const panels = adminPanelRef.current ? Array.from(adminPanelRef.current.children) : [];
-    if (!panels.length) return undefined;
-    const entrance = animate(panels, { opacity: [0, 1], y: [10, 0], delay: stagger(32), duration: 360, ease: 'outQuint' });
-    return () => entrance.cancel();
-  }, [tab]);
+  // Trước đây dùng animejs với `y: [10, 0]`. anime.js để lại `transform: translateY(0px)`
+  // trên từng khối, và một transform sót lại sẽ biến khối đó thành containing block:
+  // modal `.qa-editor-backdrop{position:fixed}` bị đẩy ra ngoài màn hình, backdrop chặn click
+  // → các nút "Tạo câu hỏi"/"Sửa đáp án" trông như không phản hồi.
+  usePanelEntrance(adminPanelRef, tab);
   const statusLabels = { connecting: 'ĐANG KẾT NỐI', saving: 'ĐANG LƯU…', synced: 'ĐÃ ĐỒNG BỘ', offline: 'ĐANG NGOẠI TUYẾN', error: 'LỖI ĐỒNG BỘ', local: 'CHỈ TRÊN THIẾT BỊ', missing: 'CHƯA CÓ DỮ LIỆU CLOUD' };
   const syncMessage = syncStatus === 'synced'
     ? 'Firestore đang đồng bộ realtime tới mọi thiết bị. Sau khi lưu, học sinh nhận thay đổi mà không cần tải lại.'
@@ -1147,6 +1257,7 @@ function formatLastSeen(entry, now = Date.now()) {
   return new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(seen));
 }
 function ActiveUsersPanel({ users = [], entries = [], loadError, onSetAccess, onDeleteHistory }) {
+  const confirm = useConfirm();
   const [now, setNow] = useState(Date.now());
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -1225,7 +1336,13 @@ function ActiveUsersPanel({ users = [], entries = [], loadError, onSetAccess, on
   }
   async function removeHistory(item) {
     if (!item.sessionId) return;
-    if (!window.confirm(`Xóa email “${item.email}” khỏi lịch sử đã vào? (Không ảnh hưởng danh sách chặn/cho phép nếu đã đặt.)`)) return;
+    const confirmed = await confirm({
+      title: `Xóa email “${item.email}” khỏi lịch sử?`,
+      message: 'Chỉ xóa bản ghi truy cập gần nhất. Danh sách chặn/cho phép (nếu có) vẫn được giữ nguyên.',
+      confirmLabel: 'Xóa khỏi lịch sử',
+      tone: 'danger',
+    });
+    if (!confirmed) return;
     setBusyKey(`${item.email}:delete`); setError('');
     try { await onDeleteHistory(item.sessionId); }
     catch (removeError) { setError(removeError.message || 'Không xóa được lịch sử email.'); }
