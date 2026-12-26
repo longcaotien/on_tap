@@ -4,3 +4,6 @@ dist/
 .env.*
 !.env.example
 .DS_Store
+.wrangler/
+*service-account*.json
+*adminsdk*.json

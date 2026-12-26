@@ -1,0 +1,14 @@
+name = "on-tap-security"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+AI_BASE_URL = "https://api-a6api.asia/v1"
+AI_MODEL = "DIEN_TEN_MODEL"
+FIREBASE_PROJECT_ID = "DIEN_PROJECT_ID"
+ADMIN_EMAIL = "longbao123789@gmail.com"
+ALLOWED_ORIGIN = "https://longcaotien.github.io"
+
+# Hai giá trị bí mật KHÔNG ghi vào file này:
+#   npx wrangler secret put AI_API_KEY
+#   npx wrangler secret put FIREBASE_SERVICE_ACCOUNT
