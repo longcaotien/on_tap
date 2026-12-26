@@ -493,3 +493,7 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
 
 
 
+
+/* Môn Tin học */
+.violet{--accent:#72629a;--pale:#eeebf6;--card:#f5f3fa}
+.subject-dot.violet,.lesson-type-icon.violet,.schedule-subject-icon.violet,.admin-row-icon.violet,.stats-subject-icon.violet,.qa-preview-subject.violet,.qa-subject-mark.violet{background:#eeebf6;color:#685891}
