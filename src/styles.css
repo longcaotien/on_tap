@@ -523,3 +523,12 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
 .confirm-card.danger .confirm-ok{border-color:#b05a41;background:#b05a41}
 .confirm-card.danger .confirm-ok:hover{background:#98482f}
 .qa-card-actions{flex-wrap:wrap;justify-content:flex-end}
+
+/* ===== Mục đã xóa (môn/bài) — còn khôi phục được ===== */
+.admin-removed-panel{margin-top:22px;padding-top:16px;border-top:1px dashed #e2ded2}
+.admin-removed-head h4{font:600 15px var(--serif);color:#6b7268;margin:5px 0 2px}
+.admin-removed-head p{font-size:8.5px;color:#a1a29a;margin:0 0 11px}
+.admin-row.is-removed{background:#faf9f4;border-style:dashed;color:#8b9088}
+.admin-row.is-removed strong{color:#7b8279;font-weight:600}
+.admin-row-icon.gray{background:#ecebe5;color:#83867e}
+.admin-restore-item{flex:none;white-space:nowrap}

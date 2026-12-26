@@ -3,7 +3,7 @@ import {
   Activity, ArrowDownRight, ArrowRight, Atom, Bell, BookOpen, Check, Copy, ExternalLink, Flag,
   ChevronRight, CircleHelp, Clock3, FlaskConical, GraduationCap,
   LayoutDashboard, Leaf, LogOut, Menu, Plus, Search, Settings2, ShieldCheck, ImagePlus,
-  Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole, Smartphone, Monitor,
+  Sparkles, Target, X, CalendarDays, Pencil, Trash2, Link2, LockKeyhole, Smartphone, Monitor, RotateCcw,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { CountUp, navPillSpring, pageTransition, toastMotion, useDashboardMotion, useMagnet, usePanelEntrance, useTilt } from './motion/index.jsx';
@@ -34,6 +34,44 @@ const seedLessons = [
 const SUBJECTS_KEY = 'ontap-hub-subjects-v1';
 const LESSONS_KEY = 'ontap-hub-lessons-v1';
 const PROGRESS_KEY = 'ontap-hub-progress-v1';
+/*
+ * Danh sách "bia mộ" (tombstone) của các mục đã xoá.
+ *
+ * `subjects` và `lessons` nằm chung document `siteConfig/content`. Nếu chỉ gỡ mục khỏi mảng thì
+ * bất kỳ máy nào còn giữ bản cũ (tab chưa tải lại, điện thoại, bản deploy cũ) sẽ ghi lại và mục
+ * đã xoá "sống lại". Bia mộ ghi nhớ id đã xoá trên chính thiết bị này, để mỗi lần nhận dữ liệu
+ * (localStorage, tab khác, Firestore) đều áp lại trạng thái đã xoá và đẩy bản đúng lên máy chủ.
+ */
+const TOMBSTONE_KEY = 'ontap-hub-tombstones-v1';
+function readTombstones() {
+  try {
+    const value = JSON.parse(localStorage.getItem(TOMBSTONE_KEY));
+    const pick = (kind) => (value && value[kind] && typeof value[kind] === 'object' && !Array.isArray(value[kind]) ? value[kind] : {});
+    return { subjects: pick('subjects'), lessons: pick('lessons') };
+  } catch { return { subjects: {}, lessons: {} }; }
+}
+function writeTombstones(next) {
+  try { localStorage.setItem(TOMBSTONE_KEY, JSON.stringify(next)); } catch { /* bỏ qua khi trình duyệt chặn */ }
+}
+function markTombstone(kind, id) {
+  if (!id) return;
+  const next = readTombstones();
+  next[kind][id] = Date.now();
+  writeTombstones(next);
+}
+function clearTombstone(kind, id) {
+  if (!id) return;
+  const next = readTombstones();
+  if (!next[kind][id]) return;
+  delete next[kind][id];
+  writeTombstones(next);
+}
+/** Áp lại trạng thái đã xoá cho các id có bia mộ trên thiết bị này. */
+function applyTombstones(list, kind) {
+  const map = readTombstones()[kind];
+  if (!Object.keys(map).length) return list;
+  return list.map((item) => (item && map[item.id] ? { ...item, open: false, removed: true } : item));
+}
 const ADMIN_EMAIL = (import.meta.env.VITE_ADMIN_EMAIL || 'admin@example.com').toLowerCase();
 const USE_REALTIME_REPORTS = Boolean(import.meta.env.VITE_FIREBASE_DATABASE_URL);
 const EMAILJS_SERVICE_ID = import.meta.env.VITE_EMAILJS_SERVICE_ID || '';
@@ -82,6 +120,9 @@ function normalizeLessons(value) {
   return list;
 }
 function normalizeProgress(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
+/* Chuẩn hoá + áp bia mộ: dùng cho localStorage, sự kiện tab khác và snapshot Firestore. */
+function normalizeSubjectsSynced(value) { return applyTombstones(normalizeSubjects(value), 'subjects'); }
+function normalizeLessonsSynced(value) { return applyTombstones(normalizeLessons(value), 'lessons'); }
 
 /*
  * Firestore Rules của `questionOverrides` chỉ chấp nhận đúng danh sách trường dưới đây
@@ -240,8 +281,8 @@ function useFirebaseAuth() {
 }
 
 function App() {
-  const [subjects, setSubjects] = useSyncedLocalState(SUBJECTS_KEY, subjectDefaults, normalizeSubjects);
-  const [lessons, setLessons] = useSyncedLocalState(LESSONS_KEY, seedLessons, normalizeLessons);
+  const [subjects, setSubjects] = useSyncedLocalState(SUBJECTS_KEY, subjectDefaults, normalizeSubjectsSynced);
+  const [lessons, setLessons] = useSyncedLocalState(LESSONS_KEY, seedLessons, normalizeLessonsSynced);
   const [progress, setProgress] = useSyncedLocalState(PROGRESS_KEY, {}, normalizeProgress);
   const [page, setPage] = useState(() => window.location.pathname.endsWith('/admin.html') ? 'admin' : 'home');
   const [practiceSubject, setPracticeSubject] = useState('biology');
@@ -357,10 +398,17 @@ function App() {
       }
 
       const data = snapshot.data();
-      const nextSubjects = normalizeSubjects(data.subjects);
-      const nextLessons = normalizeLessons(data.lessons);
+      const rawSubjects = normalizeSubjects(data.subjects);
+      const rawLessons = normalizeLessons(data.lessons);
+      const nextSubjects = applyTombstones(rawSubjects, 'subjects');
+      const nextLessons = applyTombstones(rawLessons, 'lessons');
       const signature = contentSignature(nextSubjects, nextLessons);
       remoteSignature.current = signature;
+      if (firestoreAdmin && contentSignature(rawSubjects, rawLessons) !== signature) {
+        // Máy khác (tab/bản cũ còn mở) vừa ghi đè làm mục đã xoá sống lại → đẩy lại bản có đánh dấu xoá.
+        setDoc(contentRef, { subjects: nextSubjects, lessons: nextLessons, updatedAt: serverTimestamp() })
+          .catch((error) => console.error('Firestore tombstone re-write failed', error));
+      }
       setSubjects((current) => JSON.stringify(current) === JSON.stringify(nextSubjects) ? current : nextSubjects);
       setLessons((current) => JSON.stringify(current) === JSON.stringify(nextLessons) ? current : nextLessons);
       setRemoteReady(true);
@@ -602,12 +650,28 @@ function App() {
     return () => window.removeEventListener('keydown', onShortcut);
   }, []);
 
-  const openSubjects = useMemo(() => subjects.filter((subject) => subject.open), [subjects]);
+  /*
+   * Môn/bài bị xoá được đánh dấu `removed: true` thay vì gỡ khỏi mảng.
+   *
+   * Lý do: dữ liệu môn học nằm trong CÙNG một document Firestore với `lessons`
+   * (siteConfig/content). Nếu chỉ gỡ khỏi mảng thì bất kỳ bản đang mở cũ (tab khác,
+   * điện thoại chưa tải lại) hay một snapshot cũ đều có thể ghi đè và làm môn đã xoá
+   * "sống lại". Giữ lại bản ghi đánh dấu đã xoá giúp thao tác xoá luôn thắng.
+   * Mọi nơi hiển thị cho người học đều lọc qua `open: true` và `!removed` (xem `visibleSubjects`,
+   * `openSubjects`, `activeLessons`) nên môn/bài đã xoá không lộ ra.
+   */
+  const visibleSubjects = useMemo(() => subjects.filter((subject) => !subject.removed), [subjects]);
+  const removedSubjects = useMemo(() => subjects.filter((subject) => subject.removed), [subjects]);
+  const visibleLessons = useMemo(() => lessons.filter((lesson) => !lesson.removed), [lessons]);
+  const removedLessons = useMemo(() => lessons.filter((lesson) => lesson.removed), [lessons]);
+  const openSubjects = useMemo(() => subjects.filter((subject) => subject.open && !subject.removed), [subjects]);
   const filteredSubjects = useMemo(() => openSubjects.filter((subject) => {
     const matchesText = `${subject.title} ${subject.subtitle} ${subject.description}`.toLowerCase().includes(query.toLowerCase());
     return matchesText;
   }), [openSubjects, query]);
-  const activeLessons = lessons.filter((lesson) => lesson.open && openSubjects.some((subject) => subject.id === lesson.subjectId));
+  const activeLessons = lessons.filter((lesson) => lesson.open && !lesson.removed && openSubjects.some((subject) => subject.id === lesson.subjectId));
+  // Số câu thật sự đang mở: chỉ tính các môn đang bật. Trước đây menu ghi cứng 524
+  // nên tắt/xoá môn vẫn thấy 524 câu, gây hiểu nhầm.
   const totalQuestions = openSubjects.reduce((sum, subject) => sum + Number(subject.lessons || 0), 0);
   const completed = Object.values(progress).reduce((sum, count) => sum + Number(count || 0), 0);
   const overall = totalQuestions ? Math.min(100, Math.round((completed / totalQuestions) * 100)) : 0;
@@ -632,8 +696,12 @@ function App() {
   function launchPractice(subjectId, type = 'all', lessonQuestions = [], progressSubjectId = '') {
     const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
     const subject = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === bankSubjectId || item.id === bankSubjectId);
-    if (!subject || !subject.open || !['biology', 'physics', 'physicsExtra', 'chemistry', 'informatics'].includes(bankSubjectId)) {
-      setToast(subject ? `Môn ${subject.title} đang tạm khóa.` : 'Môn học này chưa có kho câu hỏi được tích hợp.');
+    if (!subject || subject.removed || !subject.open || !['biology', 'physics', 'physicsExtra', 'chemistry', 'informatics'].includes(bankSubjectId)) {
+      setToast(
+        !subject ? 'Môn học này chưa có kho câu hỏi được tích hợp.'
+          : subject.removed ? `Môn ${subject.title} đã bị xóa khỏi danh sách.`
+            : `Môn ${subject.title} đang tạm khóa.`
+      );
       return false;
     }
     if (progressSubjectId) {
@@ -657,8 +725,8 @@ function App() {
   }
   function openPracticeHub() {
     const current = subjects.find((item) => ({ bio: 'biology', chem: 'chemistry' })[item.id] === practiceSubject || item.id === practiceSubject);
-    const firstOpen = subjects.find((item) => item.open && ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry', 'informatics'].includes(item.id));
-    if (current?.open) return openPractice(practiceSubject);
+    const firstOpen = subjects.find((item) => !item.removed && item.open && ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry', 'informatics'].includes(item.id));
+    if (current?.open && !current.removed) return openPractice(practiceSubject);
     if (firstOpen) return openPractice(firstOpen.id);
     setToast('Hiện chưa có môn học nào đang mở.');
     return false;
@@ -694,7 +762,7 @@ function App() {
   function previewLogin() { setUser({ email: 'preview@ontap.local', displayName: 'Admin bản xem trước', photoURL: '' }); setModal(''); setAuthError(''); setToast('Đã vào chế độ quản trị bản xem trước'); }
   async function logout() { if (auth) await signOut(auth); setUser(null); goTo('home'); setToast('Đã đăng xuất'); }
   function saveSubject(form) {
-    if (editing) setSubjects((current) => current.map((item) => item.id === editing.id ? { ...item, ...form } : item));
+    if (editing) { clearTombstone('subjects', editing.id); setSubjects((current) => current.map((item) => item.id === editing.id ? { ...item, ...form, removed: false } : item)); }
     else setSubjects((current) => [...current, { ...form, id: `custom-${Date.now()}`, color: 'blue', icon: 'flask', label: 'MÔN HỌC', open: true, source: 'Liên kết do quản trị viên thêm' }]);
     setModal(''); setEditing(null); setToast(editing ? 'Đã lưu thay đổi' : 'Đã thêm môn học');
   }
@@ -719,7 +787,7 @@ function App() {
       }));
       const { imageFile, ...lessonData } = form;
       const saved = { ...lessonData, imageUrl, questions };
-      if (editing) setLessons((current) => current.map((item) => item.id === editing.id ? { ...item, ...saved } : item));
+      if (editing) { clearTombstone('lessons', editing.id); setLessons((current) => current.map((item) => item.id === editing.id ? { ...item, ...saved, removed: false } : item)); }
       else setLessons((current) => [{ ...saved, id: `lesson-${Date.now()}`, open: true }, ...current]);
       setModal(''); setEditing(null); setToast(editing ? 'Đã cập nhật bài và nội dung' : 'Đã tạo bài cùng nội dung câu hỏi');
     } catch (error) {
@@ -961,6 +1029,37 @@ function App() {
       throw new Error(describeQuestionWriteError(error));
     }
   }
+  /**
+   * Ghi ngay nội dung môn/bài lên Firestore và chờ máy chủ xác nhận.
+   * Dùng cho các thao tác xoá/khôi phục để người dùng nhận phản hồi thật thay vì
+   * "bấm xong không biết có lưu được hay không".
+   */
+  async function pushContent(nextSubjects, nextLessons, successMessage) {
+    if (!db || !firestoreApi || !firestoreAdmin) return false;
+    const { doc, serverTimestamp, setDoc } = firestoreApi;
+    const signature = contentSignature(nextSubjects, nextLessons);
+    setSyncStatus('saving');
+    try {
+      await withTimeout(
+        setDoc(doc(db, 'siteConfig', 'content'), { subjects: nextSubjects, lessons: nextLessons, updatedAt: serverTimestamp() }),
+        20_000,
+      );
+      remoteSignature.current = signature;
+      setSyncStatus('synced');
+      if (successMessage) setToast(successMessage);
+      return true;
+    } catch (error) {
+      console.error('Firestore content save failed', error);
+      setSyncStatus('error');
+      const code = String(error?.code || '');
+      const offline = code.includes('deadline-exceeded') || code.includes('unavailable') || code.includes('network');
+      setToast(offline
+        ? 'Đã lưu trên thiết bị này nhưng máy chủ chưa xác nhận (mạng chậm). Thay đổi sẽ được gửi lại khi có mạng.'
+        : 'Chưa ghi được lên máy chủ. Kiểm tra quyền quản trị và Firestore Rules rồi thử lại.');
+      return false;
+    }
+  }
+
   async function archiveQuestion(question) {
     return saveQuestion({ ...question, deleted: true }, undefined, 'Đã tạm đóng câu hỏi; học sinh sẽ không thấy cho tới khi bạn bật lại.');
   }
@@ -975,8 +1074,10 @@ function App() {
       tone: 'danger',
     });
     if (!confirmed) return;
-    setSubjects((current) => current.filter((item) => item.id !== subject.id));
-    setToast('Đã xóa môn học khỏi danh sách');
+    markTombstone('subjects', subject.id);
+    const nextSubjects = subjects.map((item) => (item.id === subject.id ? { ...item, open: false, removed: true } : item));
+    setSubjects(nextSubjects);
+    await pushContent(nextSubjects, lessons, 'Đã xóa môn học khỏi danh sách.');
   }
   async function removeLesson(lesson) {
     const confirmed = await confirm({
@@ -986,8 +1087,24 @@ function App() {
       tone: 'danger',
     });
     if (!confirmed) return;
-    setLessons((current) => current.filter((item) => item.id !== lesson.id));
-    setToast('Đã xóa bài');
+    markTombstone('lessons', lesson.id);
+    const nextLessons = lessons.map((item) => (item.id === lesson.id ? { ...item, open: false, removed: true } : item));
+    setLessons(nextLessons);
+    await pushContent(subjects, nextLessons, 'Đã xóa bài.');
+  }
+
+  async function restoreSubject(subject) {
+    clearTombstone('subjects', subject.id);
+    const nextSubjects = subjects.map((item) => (item.id === subject.id ? { ...item, removed: false, open: true } : item));
+    setSubjects(nextSubjects);
+    await pushContent(nextSubjects, lessons, 'Đã khôi phục môn học.');
+  }
+
+  async function restoreLesson(lesson) {
+    clearTombstone('lessons', lesson.id);
+    const nextLessons = lessons.map((item) => (item.id === lesson.id ? { ...item, removed: false, open: true } : item));
+    setLessons(nextLessons);
+    await pushContent(subjects, nextLessons, 'Đã khôi phục bài học.');
   }
   function startLesson(lesson) {
     const subject = subjects.find((item) => item.id === lesson.subjectId);
@@ -1033,13 +1150,13 @@ function App() {
       <div className="sidebar-label">KHÔNG GIAN HỌC</div>
       <nav className="main-nav">
         <NavButton icon={<LayoutDashboard />} label="Tổng quan" selected={page === 'home'} onClick={() => goTo('home')} />
-        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={openPracticeHub} count={524} />
-        <NavButton icon={<BookOpen />} label="Môn học" selected={page === 'subjects'} onClick={() => goTo('subjects')} count={subjects.length} />
+        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={openPracticeHub} count={totalQuestions} />
+        <NavButton icon={<BookOpen />} label="Môn học" selected={page === 'subjects'} onClick={() => goTo('subjects')} count={visibleSubjects.length} />
         <NavButton icon={<CalendarDays />} label="Lịch kiểm tra" selected={page === 'schedule'} onClick={() => goTo('schedule')} />
         <NavButton icon={<Activity />} label="Tiến độ học" selected={page === 'stats'} onClick={() => goTo('stats')} />
       </nav>
       <div className="sidebar-label sidebar-subject-label">MÔN CỦA BẠN <button onClick={() => goTo('subjects')} aria-label="Xem môn học"><Plus size={14} /></button></div>
-      <div className="side-subject-list">{subjects.map((subject) => <button className="side-subject" key={subject.id} onClick={() => { setFilter('Tất cả'); setQuery(''); goTo('subjects'); }}>
+      <div className="side-subject-list">{visibleSubjects.map((subject) => <button className="side-subject" key={subject.id} onClick={() => { setFilter('Tất cả'); setQuery(''); goTo('subjects'); }}>
         <span className={`subject-dot ${subject.color}`}><IconFor name={subject.icon} size={15} /></span><span>{subject.title}</span><i className={subject.open ? 'is-open' : ''} />
       </button>)}</div>
       <div className="sidebar-spacer" />
@@ -1078,14 +1195,14 @@ function App() {
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} query={query} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={activeLessons} subjects={openSubjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={openSubjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
-        {page === 'admin' && (admin ? <AdminPage subjects={subjects} lessons={lessons} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} activeUsers={activeUsers} activeUsersError={activeUsersError} onSetUserAccess={setUserAccessDecision} onDeleteUserHistory={deleteUserHistory} accessPolicy={accessPolicy} accessEntries={accessEntries} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onRestoreQuestion={restoreQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
+        {page === 'admin' && (admin ? <AdminPage subjects={visibleSubjects} lessons={visibleLessons} removedSubjects={removedSubjects} removedLessons={removedLessons} onRestoreSubject={restoreSubject} onRestoreLesson={restoreLesson} syncStatus={syncStatus} questionOverrides={questionOverrides} questionReports={questionReports} activeUsers={activeUsers} activeUsersError={activeUsersError} onSetUserAccess={setUserAccessDecision} onDeleteUserHistory={deleteUserHistory} accessPolicy={accessPolicy} accessEntries={accessEntries} accessPolicyReady={accessPolicyReady} accessPolicyError={accessPolicyError} onSaveAccessPolicy={saveAccessPolicy} cloudError={cloudContentError} onSaveQuestion={saveQuestion} onArchiveQuestion={archiveQuestion} onRestoreQuestion={restoreQuestion} onResolveReport={resolveQuestionReport} onEditSubject={(item) => { setEditing(item); setModal('subject'); }} onEditLesson={(item) => { setEditing(item); setModal('lesson'); }} onRemoveSubject={removeSubject} onRemoveLesson={removeLesson} onToggleSubject={(item) => setSubjects((current) => current.map((subject) => subject.id === item.id ? { ...subject, open: !subject.open } : subject))} onToggleLesson={(item) => setLessons((current) => current.map((lesson) => lesson.id === item.id ? { ...lesson, open: !lesson.open } : lesson))} onAddSubject={() => { setEditing(null); setModal('subject'); }} onAddLesson={() => { setEditing(null); setModal('lesson'); }} /> : <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />)}
         </motion.div>
       </div>
-      <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast('Kho câu hỏi tích hợp gồm 484 câu từ 4 mục (gồm 167 câu Vật lý làm thêm: 108 TN, 23 Đ/S, 36 TL/TLN).')}><CircleHelp size={14} /> Trợ giúp</button></footer>
+      <footer className="page-footer"><span>© 2026 Góc Ôn Tập</span><span>Học vui nhé <span className="footer-heart">♥</span></span><button onClick={() => setToast(openSubjects.length ? `Đang mở ${totalQuestions} câu từ ${openSubjects.length} môn: ${openSubjects.map((subject) => `${subject.title} (${subject.lessons} câu)`).join(' · ')}.` : 'Hiện chưa có môn học nào đang mở. Vào Quản trị để bật lại môn học.')}><CircleHelp size={14} /> Trợ giúp</button></footer>
     </main>
     {modal === 'login' && <LoginModal onClose={() => { setModal(''); setShowBrowserGuide(false); }} onGoogle={googleLogin} onPreview={previewLogin} preview={import.meta.env.DEV} error={authError} inAppBrowser={inAppBrowser} showBrowserGuide={showBrowserGuide} onToast={setToast} />}
     {modal === 'subject' && <SubjectModal subject={editing} onClose={() => { setModal(''); setEditing(null); }} onSave={saveSubject} />}
-    {modal === 'lesson' && <LessonModal lesson={editing} subjects={subjects} onClose={() => { setModal(''); setEditing(null); }} onSave={saveLesson} />}
+    {modal === 'lesson' && <LessonModal lesson={editing} subjects={visibleSubjects} onClose={() => { setModal(''); setEditing(null); }} onSave={saveLesson} />}
     <AnimatePresence>{toast && <motion.div className="toast" key="toast" role="status" variants={toastMotion} initial="initial" animate="animate" exit="exit"><span><Check size={16} /></span>{toast}</motion.div>}</AnimatePresence>
   </div>;
 }
@@ -1173,9 +1290,9 @@ function StatsPage({ subjects, progress, completed, overall, onReset }) {
 }
 
 function AdminPage({
-  subjects, lessons, syncStatus, questionOverrides, questionReports, activeUsers, activeUsersError, onSetUserAccess, onDeleteUserHistory, accessPolicy, accessEntries, accessPolicyReady, accessPolicyError, cloudError,
+  subjects, lessons, removedSubjects = [], removedLessons = [], syncStatus, questionOverrides, questionReports, activeUsers, activeUsersError, onSetUserAccess, onDeleteUserHistory, accessPolicy, accessEntries, accessPolicyReady, accessPolicyError, cloudError,
   onSaveAccessPolicy, onSaveQuestion, onArchiveQuestion, onRestoreQuestion, onResolveReport,
-  onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson,
+  onEditSubject, onEditLesson, onRemoveSubject, onRemoveLesson, onRestoreSubject, onRestoreLesson,
   onToggleSubject, onToggleLesson, onAddSubject, onAddLesson,
 }) {
   const [tab, setTab] = useState('subjects');
@@ -1217,10 +1334,12 @@ function AdminPage({
     {tab === 'subjects' && <>
       <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">DANH SÁCH LIÊN KẾT</span><h3>Các môn học</h3></div><button className="primary-button" onClick={onAddSubject}><Plus size={16} /> Thêm môn học</button></div>
       <div className="admin-list">{subjects.map((subject) => <div className="admin-row" key={subject.id}><span className={`admin-row-icon ${subject.color}`}><IconFor name={subject.icon} size={19} /></span><div className="admin-row-main"><strong>{subject.title}</strong><small>{subject.source || subject.url}</small></div><span className="admin-count">{subject.lessons} câu</span><button className={`switch ${subject.open ? 'on' : ''}`} onClick={() => onToggleSubject(subject)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditSubject(subject)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveSubject(subject)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
+      <RemovedItemsPanel title="Môn học đã xóa" items={removedSubjects} onRestore={onRestoreSubject} />
     </>}
     {tab === 'lessons' && <>
       <div className="admin-table-head"><div><span className="eyebrow section-eyebrow">BÀI ĐANG HIỂN THỊ</span><h3>Lịch bài học & kiểm tra</h3></div><button className="primary-button" onClick={onAddLesson}><Plus size={16} /> Tạo bài mới</button></div>
       <div className="admin-list">{lessons.map((lesson) => <div className="admin-row" key={lesson.id}><span className={`admin-row-icon ${subjects.find((item) => item.id === lesson.subjectId)?.color || 'blue'}`}><CalendarDays size={18} /></span><div className="admin-row-main"><strong>{lesson.title}</strong><small>{subjects.find((item) => item.id === lesson.subjectId)?.title || 'Chưa chọn môn'} · {lesson.kind} · {(lesson.questions || []).length} câu</small></div><span className={`status-label ${lesson.open ? 'active' : ''}`}>{lesson.open ? 'ĐANG MỞ' : 'TẠM ĐÓNG'}</span><button className={`switch ${lesson.open ? 'on' : ''}`} onClick={() => onToggleLesson(lesson)} aria-label="Đổi trạng thái"><i /></button><button className="row-action" onClick={() => onEditLesson(lesson)} title="Chỉnh sửa"><Pencil size={15} /></button><button className="row-action danger" onClick={() => onRemoveLesson(lesson)} title="Xóa"><Trash2 size={15} /></button></div>)}</div>
+      <RemovedItemsPanel title="Bài học đã xóa" items={removedLessons} onRestore={onRestoreLesson} />
     </>}
     {tab === 'questions' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20} /><span>Đang mở trình quản lý câu hỏi…</span></div>}><QuestionAdminPage overrides={questionOverrides} onSaveQuestion={onSaveQuestion} onArchiveQuestion={onArchiveQuestion} onRestoreQuestion={onRestoreQuestion} cloudError={cloudError} /></Suspense>}
     {tab === 'reports' && <QuestionReportsPanel reports={questionReports} onResolve={onResolveReport} />}
@@ -1229,6 +1348,32 @@ function AdminPage({
     </div>
     <div className="admin-bottom-note"><LockKeyhole size={15} /> {syncStatus === 'synced' ? 'Dữ liệu chính đã đồng bộ lên Firestore. Câu hỏi và báo cáo cũng cần Firestore Rules được triển khai.' : 'Thay đổi cục bộ có thể không xuất hiện trên thiết bị khác cho tới khi Firebase/Firestore đã kết nối và báo “Đã đồng bộ”.'}</div>
   </>;
+}
+
+/**
+ * Danh sách mục đã xóa. Mục bị xóa vẫn được giữ lại (đánh dấu `removed`) để thao tác
+ * xóa không bị snapshot cũ ghi đè; ở đây cho phép khôi phục lại.
+ */
+function RemovedItemsPanel({ title, items = [], onRestore }) {
+  const [busyId, setBusyId] = useState('');
+  const [error, setError] = useState('');
+  if (!items.length) return null;
+  async function restore(item) {
+    setBusyId(item.id);
+    setError('');
+    try { await onRestore(item); }
+    catch (restoreError) { setError(restoreError.message || 'Không khôi phục được mục này.'); }
+    finally { setBusyId(''); }
+  }
+  return <div className="admin-removed-panel">
+    <div className="admin-removed-head"><div><span className="eyebrow section-eyebrow">THÙNG RÁC</span><h4>{title} ({items.length})</h4><p>Đã ẩn khỏi website. Bấm “Khôi phục” để dùng lại.</p></div></div>
+    {error && <p className="admin-cloud-error">{error}</p>}
+    <div className="admin-list">{items.map((item) => <div className="admin-row is-removed" key={item.id}>
+      <span className="admin-row-icon gray"><Trash2 size={17} /></span>
+      <div className="admin-row-main"><strong>{item.title}</strong><small>{item.subtitle || item.detail || item.id}</small></div>
+      <button className="outline-button admin-restore-item" disabled={busyId === item.id} onClick={() => restore(item)}><RotateCcw size={14} /> {busyId === item.id ? 'Đang khôi phục…' : 'Khôi phục'}</button>
+    </div>)}</div>
+  </div>;
 }
 
 function sessionTimeMs(entry) {
