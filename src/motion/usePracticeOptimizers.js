@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { gsap } from 'gsap';
 import { isCompactTouchDevice } from './practice.jsx';
+import { pageScrollTop, scrollPageTo } from '../utils/pageScroll.js';
 
 /*
  * Các bộ xử lý mượt & tối ưu cho màn hình Luyện tập:
@@ -104,15 +105,17 @@ export function useQuestionScrollAnchor(stageRef, navSeq) {
       const topOffset = compact ? 10 : 18;
       const viewportH = window.innerHeight || document.documentElement.clientHeight || 700;
       const isTooHigh = rect.top < topOffset - 4;
-      const isTooLow = compact ? rect.top > viewportH * 0.34 : rect.top > viewportH * 0.55;
+      // Ngưỡng rộng hơn trước: trước đây khung câu nằm ở nửa dưới màn hình là trang tự
+      // kéo lên, nên mỗi lần xáo trộn / tự chuyển câu người dùng thấy trang "nhảy liên tục".
+      const isTooLow = compact ? rect.top > viewportH * 0.42 : rect.top > viewportH * 0.72;
       if (!isTooHigh && !isTooLow) return;
 
-      const targetTop = Math.max(0, Math.round(window.scrollY + rect.top - topOffset));
-      if (Math.abs(window.scrollY - targetTop) < 6) return;
-      window.scrollTo({
-        top: targetTop,
-        behavior: compact ? 'auto' : 'smooth',
-      });
+      // pageScrollTop/scrollPageTo xử lý cả trường hợp OverlayScrollbars biến <body>
+      // thành khung cuộn (khi đó window.scrollY luôn bằng 0 và window.scrollTo không tác dụng).
+      const current = pageScrollTop();
+      const targetTop = Math.max(0, Math.round(current + rect.top - topOffset));
+      if (Math.abs(current - targetTop) < 6) return;
+      scrollPageTo(targetTop, compact ? 'auto' : 'smooth');
     });
     return () => window.cancelAnimationFrame(raf);
   }, [stageRef, navSeq]);

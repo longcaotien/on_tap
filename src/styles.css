@@ -497,3 +497,29 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
 /* Môn Tin học */
 .violet{--accent:#72629a;--pale:#eeebf6;--card:#f5f3fa}
 .subject-dot.violet,.lesson-type-icon.violet,.schedule-subject-icon.violet,.admin-row-icon.violet,.stats-subject-icon.violet,.qa-preview-subject.violet,.qa-subject-mark.violet{background:#eeebf6;color:#685891}
+
+/* ===== Nút "Tạm đóng" có nhãn + lỗi hiển thị ngay trong thẻ câu hỏi ===== */
+.qa-edit-button,.qa-close-button,.qa-restore-button{height:30px;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:0 9px;border:1px solid #e6e9e2;border-radius:6px;background:#fffefa;color:#68766a;font-size:8px;font-weight:600;white-space:nowrap}
+.qa-close-button{color:#9a6a55;border-color:#eddfd6;background:#fdf7f3}
+.qa-close-button:hover:not(:disabled){border-color:#e3bfae;background:#fcefe7;color:#a8583f}
+.qa-close-button:disabled,.qa-edit-button:disabled{opacity:.6;cursor:progress}
+.qa-card-error{display:flex;align-items:flex-start;gap:5px;margin:7px 0 0;padding:7px 9px;border:1px solid #eed4ca;border-radius:6px;background:#fff3ee;color:#a35443;font-size:7.5px;line-height:1.5}
+.qa-card-error svg{flex:none;margin-top:1px}
+
+/* Danh sách hơn 500 câu: chỉ render phần đang nhìn thấy để trang không giật khi lọc/gõ tìm */
+.qa-question-card{content-visibility:auto;contain-intrinsic-size:auto 92px}
+
+/* ===== Hộp thoại xác nhận trong ứng dụng (thay window.confirm) ===== */
+.confirm-backdrop{position:fixed;inset:0;z-index:120;display:grid;place-items:center;padding:18px;background:#1f2b23c2;backdrop-filter:blur(4px);animation:fadeIn .14s ease}
+.confirm-card{width:min(100%,392px);padding:22px 22px 18px;border:1px solid #e5e3da;border-radius:13px;background:#fdfcf8;box-shadow:0 24px 80px #101b1466;animation:popIn .18s ease}
+.confirm-card h2{font:600 19px/1.25 var(--serif);color:#35443a;margin:0 0 8px;letter-spacing:-.3px}
+.confirm-card p{margin:0;color:#7d857c;font-size:10.5px;line-height:1.6;overflow-wrap:anywhere}
+.confirm-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.confirm-actions button{min-height:36px;padding:0 14px;border-radius:7px;font-size:10px;font-weight:600;cursor:pointer}
+.confirm-cancel{border:1px solid #e4e6df;background:#fffefa;color:#6f7a70}
+.confirm-cancel:hover{background:#f4f4ee}
+.confirm-ok{border:1px solid #4e6d54;background:#4e6d54;color:#fff}
+.confirm-ok:hover{background:#3e5b44}
+.confirm-card.danger .confirm-ok{border-color:#b05a41;background:#b05a41}
+.confirm-card.danger .confirm-ok:hover{background:#98482f}
+.qa-card-actions{flex-wrap:wrap;justify-content:flex-end}
