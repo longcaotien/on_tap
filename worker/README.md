@@ -1,6 +1,6 @@
 # Máy chủ chống gian lận (Cloudflare Worker)
 
-Trình duyệt gửi tín hiệu (script lạ được chèn vào, dữ liệu tiến độ bị sửa tay; mở F12 không tính) tới Worker. Worker xác minh đăng nhập Firebase,
+Trình duyệt gửi tín hiệu (script lạ được chèn vào, dữ liệu tiến độ bị sửa tay, script tự bấm đáp án; mở F12 hay sửa giao diện không tính) tới Worker. Worker xác minh đăng nhập Firebase,
 hỏi AI, và nếu AI quyết định chặn thì ghi `accessEntries/<email>` = `block`. Nhật ký nằm ở collection `securityEvents`.
 
 ## Cài đặt
