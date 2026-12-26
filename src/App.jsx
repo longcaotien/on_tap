@@ -219,6 +219,27 @@ const validEmailAddress = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 function normalizeAccessPolicy(value = {}) {
   return { mode: value && value.mode === 'allowlist' ? 'allowlist' : 'all' };
 }
+/**
+ * Khung ảnh đại diện dùng chung cho sidebar và thanh trên.
+ *
+ * - Ảnh Google có thể không tải được (chặn referrer / mất mạng) → tự lùi về chữ cái đầu
+ *   thay vì để khung trống.
+ * - Ảnh PNG nền trong suốt được đặt trên nền trắng nên không bị "lem" màu be của khung.
+ * - `Array.from(name)[0]` để không cắt đôi emoji/ký tự ngoài BMP (slice(0,1) hay làm vậy).
+ */
+function Avatar({ user, className = '', as: Tag = 'div', ...rest }) {
+  const [photoFailed, setPhotoFailed] = useState(false);
+  useEffect(() => { setPhotoFailed(false); }, [user?.photoURL]);
+  const name = (user?.displayName || user?.email || 'A').trim();
+  const initial = (Array.from(name)[0] || 'A').toUpperCase();
+  const photo = user?.photoURL && !photoFailed ? user.photoURL : '';
+  return <Tag className={`${className} ${photo ? 'has-photo' : 'has-initials'}`.trim()} {...rest}>
+    {photo
+      ? <img src={photo} alt="" referrerPolicy="no-referrer" decoding="async" onError={() => setPhotoFailed(true)} />
+      : <b aria-hidden="true">{initial}</b>}
+  </Tag>;
+}
+
 function IconFor({ name, size = 22, ...props }) {
   const common = { size, strokeWidth: 1.8, ...props };
   if (name === 'leaf') return <Leaf {...common} />;
@@ -1162,7 +1183,7 @@ function App() {
       <div className="sidebar-spacer" />
       <div className="study-note"><div className="note-doodle">✳</div><strong>Học một chút,<br />giỏi hơn mỗi ngày.</strong><span>Nhịp học của bạn, do bạn chọn.</span><div className="note-dots">•••</div></div>
       <div className="sidebar-user">
-        {user ? <><div className="user-avatar">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || 'A').slice(0, 1).toUpperCase()}</div><div className="user-lines"><strong>{user.displayName || user.email?.split('@')[0]}</strong><span>{admin ? 'Quản trị viên' : 'Thành viên'}</span></div><button className="tiny-icon" onClick={logout} title="Đăng xuất"><LogOut size={15} /></button></> : <><div className="user-avatar guest-avatar"><GraduationCap size={17} /></div><div className="user-lines"><strong>Khách ghé thăm</strong><span>Tiến độ lưu trên máy</span></div><button className="tiny-icon" onClick={() => { setAuthError(''); setModal('login'); }} title="Đăng nhập"><ChevronRight size={17} /></button></>}
+        {user ? <><Avatar user={user} className="user-avatar" /><div className="user-lines"><strong>{user.displayName || user.email?.split('@')[0]}</strong><span>{admin ? 'Quản trị viên' : 'Thành viên'}</span></div><button className="tiny-icon" onClick={logout} title="Đăng xuất"><LogOut size={15} /></button></> : <><div className="user-avatar guest-avatar"><GraduationCap size={17} /></div><div className="user-lines"><strong>Khách ghé thăm</strong><span>Tiến độ lưu trên máy</span></div><button className="tiny-icon" onClick={() => { setAuthError(''); setModal('login'); }} title="Đăng nhập"><ChevronRight size={17} /></button></>}
       </div>
       <button className="mobile-close" onClick={() => setMobileNav(false)} aria-label="Đóng menu"><X /></button>
     </aside>
@@ -1174,7 +1195,7 @@ function App() {
           <label className="search-box"><Search size={16} /><input value={query} onChange={(event) => { setQuery(event.target.value); if (event.target.value) goTo('subjects'); }} placeholder="Tìm bài học..." /><kbd>⌘ K</kbd></label>
           <span className="top-divider" />
           <button className="notification-button" title="Thông báo" onClick={() => setToast('Chưa có thông báo mới.')}><Bell size={18} /><i /></button>
-          {user ? <button className="top-avatar" onClick={logout} title="Đăng xuất">{user.photoURL ? <img src={user.photoURL} alt="" /> : (user.displayName || user.email || 'A').slice(0, 1).toUpperCase()}</button> : <button className="top-login" onClick={() => { setAuthError(''); setModal('login'); }}>Đăng nhập <ArrowRight size={15} /></button>}
+          {user ? <Avatar as="button" user={user} className="top-avatar" onClick={logout} title="Đăng xuất" aria-label="Đăng xuất" /> : <button className="top-login" onClick={() => { setAuthError(''); setModal('login'); }}>Đăng nhập <ArrowRight size={15} /></button>}
         </div>
       </header>
       <div className="page-content" ref={pageContentRef}>
