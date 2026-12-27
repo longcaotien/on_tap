@@ -12,6 +12,7 @@ import {
   RollingValue,
   backdropMotion,
   checkPopSpring,
+  clearMotionStyle,
   drawerVariants,
   lightboxBackdropMotion,
   lightboxCardMotion,
@@ -243,6 +244,24 @@ function QuestionCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /*
+   * Dọn `transform`/`will-change` do hiệu ứng trượt để lại.
+   * Nếu không dọn, trình duyệt có thể giữ thẻ câu ở trạng thái "layer" và vẽ lại toàn bộ
+   * chữ ở nửa pixel → đúng hiện tượng "chuyển câu xong thì chữ mờ".
+   */
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el) return undefined;
+    // Hai mốc: ngay sau khi hiệu ứng trượt kết thúc (0.22s) và mốc dự phòng muộn hơn
+    // cho máy chậm — nếu khung hình cuối bị trễ, transform vẫn được dọn sạch.
+    const early = window.setTimeout(() => clearMotionStyle(el), 300);
+    const late = window.setTimeout(() => clearMotionStyle(el), 900);
+    return () => {
+      window.clearTimeout(early);
+      window.clearTimeout(late);
+    };
+  }, [item.id]);
+
   useEffect(() => {
     if (!latestOutcome || latestOutcome.id !== item.id || latestOutcome.seq === lastOutcomeRef.current) return undefined;
     lastOutcomeRef.current = latestOutcome.seq;
@@ -266,6 +285,7 @@ function QuestionCard({
       variants={questionCardVariants}
       initial="enter"
       animate="center"
+      onAnimationComplete={() => clearMotionStyle(panelRef.current)}
     >
       <div className="question-panel-top">
         <div>

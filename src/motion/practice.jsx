@@ -15,6 +15,20 @@ export const PRACTICE_EXIT_EASE = [0.4, 0, 1, 1];
 export const checkPopSpring = { type: 'spring', stiffness: 520, damping: 24, mass: 0.6 };
 export const modalSpring = { type: 'spring', stiffness: 420, damping: 32, mass: 0.82 };
 
+/**
+ * Gỡ `transform` / `will-change` còn sót lại sau khi hiệu ứng chạy xong.
+ *
+ * Một phần tử bị "ghim" thành layer đồ hoạ sẽ khiến toàn bộ chữ bên trong được vẽ lại ở
+ * tỉ lệ lẻ (nhất là màn hình 125%/150% hoặc điện thoại) → chữ nhoè kéo dài sau khi
+ * chuyển câu. Gọi hàm này khi animation đã kết thúc.
+ */
+export function clearMotionStyle(el) {
+  if (!el || !el.style) return;
+  el.style.removeProperty('transform');
+  el.style.removeProperty('will-change');
+  el.style.removeProperty('translate');
+}
+
 /** Người dùng có bật "giảm chuyển động" ở hệ điều hành/trình duyệt? */
 export function prefersReducedMotion() {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
@@ -202,7 +216,9 @@ export function playShake(el) {
       ],
       ease: 'power2.out',
       overwrite: 'auto',
-      clearProps: 'x',
+      // Dọn TOÀN BỘ transform: chỉ xoá `x` có thể để lại `translate3d(0,0,0)` —
+      // một transform 3D "rỗng" vẫn tạo layer và làm chữ bên trong nhoè.
+      clearProps: 'transform',
     },
   );
 }
@@ -316,7 +332,7 @@ export function playMcqOutcome(panelEl, selectedIndex, correctIndex) {
           { scale: 1, duration: 0.22, ease: 'back.out(2)' },
         ],
         overwrite: 'auto',
-        clearProps: 'scale',
+        clearProps: 'transform',
       },
     );
     cleanups.push(() => tween.kill());
@@ -418,7 +434,7 @@ export function playRailButtonPulse(gridEl, buttonIndex, isCorrect) {
           { scale: 1, duration: 0.2, ease: 'back.out(2)' },
         ],
         overwrite: 'auto',
-        clearProps: 'scale',
+        clearProps: 'transform',
       },
     );
   }
@@ -433,7 +449,7 @@ export function playShuffleWave(gridEl, iconEl) {
     const spin = gsap.fromTo(
       iconEl,
       { rotation: 0 },
-      { rotation: 180, duration: 0.36, ease: 'back.out(1.6)', overwrite: 'auto', clearProps: 'rotation' },
+      { rotation: 180, duration: 0.36, ease: 'back.out(1.6)', overwrite: 'auto', clearProps: 'transform' },
     );
     cleanups.push(() => spin.kill());
   }
@@ -467,7 +483,7 @@ export function playResetWave(gridEl, iconEl) {
     const spin = gsap.fromTo(
       iconEl,
       { rotation: 0 },
-      { rotation: -360, duration: 0.44, ease: 'power3.out', overwrite: 'auto', clearProps: 'rotation' },
+      { rotation: -360, duration: 0.44, ease: 'power3.out', overwrite: 'auto', clearProps: 'transform' },
     );
     cleanups.push(() => spin.kill());
   }
@@ -543,10 +559,13 @@ export function useRailAutoScroll(gridRef, index, filterKey) {
       }
 
       if (targetLeft !== grid.scrollLeft || targetTop !== grid.scrollTop) {
-        // Trên điện thoại cuộn ngay: trước đây vừa cuộn mượt thanh câu vừa cuộn mượt
-        // trang (useQuestionScrollAnchor) nên hai animation tranh nhau → cảm giác "khựng".
-        const behavior = isCompactTouchDevice() || prefersReducedMotion() ? 'auto' : 'smooth';
-        grid.scrollTo({ left: targetLeft, top: targetTop, behavior });
+        /*
+         * Luôn cuộn NGAY với toạ độ nguyên:
+         * - Hai cuộn mượt (thanh số câu + cả trang) tranh nhau từng gây cảm giác "khựng".
+         * - Cuộn mượt dễ dừng ở vị trí lẻ (12.5px…) → các con số trong thanh bị vẽ ở nửa
+         *   pixel và trông nhoè đúng lúc vừa chuyển câu.
+         */
+        grid.scrollTo({ left: Math.round(targetLeft), top: Math.round(targetTop), behavior: 'auto' });
       }
     });
     return () => window.cancelAnimationFrame(raf);
