@@ -58,6 +58,28 @@ const subjectMeta = {
 const typeNames = { all: 'Tất cả', mcq: 'Trắc nghiệm', truefalse: 'Đúng – Sai', short: 'Trả lời ngắn' };
 const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
 
+/** Fisher–Yates: hoán vị các chỉ số 0..n-1 (dùng cho thứ tự đáp án). */
+function shuffledIndices(n) {
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+}
+
+/**
+ * Thứ tự đáp án đang hiển thị của một câu: mảng chỉ số gốc, hoặc null nếu giữ nguyên
+ * thứ tự như dữ liệu (chưa bấm "Xáo trộn" lần nào).
+ * Chỉ áp dụng cho câu trắc nghiệm — Đúng/Sai và Trả lời ngắn giữ nguyên.
+ */
+function optionOrderFor(orders, question) {
+  if (!question || question.type !== 'mcq') return null;
+  const order = orders[question.id];
+  if (!Array.isArray(order) || order.length !== question.options.length) return null;
+  return order;
+}
+
 const texCache = new Map();
 function tex(source, display = false, chem = false) {
   const key = `${display ? 1 : 0}:${chem ? 1 : 0}:${source}`;
@@ -668,6 +690,9 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   const [tfDraft, setTfDraft] = useState({});
   const [shortDraft, setShortDraft] = useState('');
   const [customOrder, setCustomOrder] = useState(null);
+  // Thứ tự đáp án ABCD đã xáo trộn cho từng câu (id → mảng chỉ số gốc).
+  const [optionOrders, setOptionOrders] = useState({});
+  const optionShuffleRef = useRef(false);
 
   const scopeRef = useRef(null);
   const stageRef = useRef(null);
@@ -733,6 +758,19 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   }, [customOrder, filtered]);
   const item = ordered[index];
   const itemResponse = item ? answers[item.id] : null;
+  const cardOrder = optionOrderFor(optionOrders, item);
+  /*
+   * Bản sao của câu hỏi với đáp án đã xáo trộn: `answer` được ánh xạ lại theo vị trí
+   * hiển thị nên mọi so sánh đúng/sai, hiệu ứng và nhãn A/B/C/D vẫn khớp.
+   */
+  const cardItem = useMemo(() => {
+    if (!item || !cardOrder) return item;
+    return {
+      ...item,
+      options: cardOrder.map((originalIndex) => item.options[originalIndex]),
+      answer: cardOrder.indexOf(item.answer),
+    };
+  }, [item, cardOrder]);
   const filterSignature = `${subject}:${kind}:${topic}`;
   const positionRatio = filtered.length ? (index + 1) / filtered.length : 0;
   const answeredRatio = filtered.length ? answered / filtered.length : 0;
@@ -742,6 +780,12 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
   useQuestionScrollAnchor(stageRef, navSeq);
   useRailAutoScroll(railGridRef, index, `${filterSignature}:${shuffleKey}:${resetKey}`);
   useIdleQuestionPrefetch(ordered, index, prewarmRichText);
+
+  // Câu trắc nghiệm mở lần đầu sau khi bật xáo trộn → tạo thứ tự đáp án cho câu đó.
+  useEffect(() => {
+    if (!optionShuffleRef.current || !item || item.type !== 'mcq') return;
+    setOptionOrders((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: shuffledIndices(item.options.length) }));
+  }, [item]);
 
   const cancelAutoAdvance = useCallback(() => {
     setPendingAdvance(null);
@@ -870,11 +914,12 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     onNext: () => goToQuestion(indexRef.current + 1),
   });
 
-  function chooseMcq(optionIndex) {
+  function chooseMcq(optionIndex, answerIndex = item?.answer) {
     if (!item || itemResponse?.checked || !canTap()) return;
-    const correct = optionIndex === item.answer;
+    // answerIndex đã quy về vị trí hiển thị (đáp án có thể đã bị xáo trộn).
+    const correct = optionIndex === answerIndex;
     setAnswer(item.id, { checked: true, selected: optionIndex, correct });
-    recordOutcome({ id: item.id, kind: 'mcq', selected: optionIndex, answer: item.answer, correct, railIndex: index });
+    recordOutcome({ id: item.id, kind: 'mcq', selected: optionIndex, answer: answerIndex, correct, railIndex: index });
     scheduleAutoAdvance(item, correct, index);
   }
 
@@ -936,6 +981,16 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
       }
       setCustomOrder(reordered.map((q) => q.id));
       setShuffleKey((k) => k + 1);
+      // Bài làm vừa được xoá nên xáo trộn lại thứ tự đáp án của mọi câu cũng an toàn.
+      optionShuffleRef.current = true;
+      setOptionOrders(() => {
+        const next = {};
+        for (const question of reordered) {
+          if (question.type !== 'mcq') continue;
+          next[question.id] = shuffledIndices(question.options.length);
+        }
+        return next;
+      });
       playShuffleWave(railGridRef.current, shuffleIconRef.current);
     } else {
       setCustomOrder(null);
@@ -955,7 +1010,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
     setNavSeq((k) => k + 1);
     setResetNotice(
       shuffleAfter
-        ? 'Đã làm lại và xáo trộn thứ tự — bắt đầu từ câu 1.'
+        ? 'Đã làm lại và xáo trộn câu hỏi lẫn thứ tự đáp án — bắt đầu từ câu 1.'
         : scope === 'all'
           ? 'Đã xóa toàn bộ bài làm — bắt đầu lại từ câu 1.'
           : 'Đã đặt lại bộ câu hiện tại — bắt đầu từ câu 1.',
@@ -978,6 +1033,25 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
       const j = Math.floor(Math.random() * (i + 1));
       [reordered[i], reordered[j]] = [reordered[j], reordered[i]];
     }
+    /*
+     * Xáo trộn cả thứ tự đáp án ABCD của câu trắc nghiệm.
+     * Câu đã làm thì giữ nguyên thứ tự cũ — nếu đổi, chỉ số `selected` đã lưu sẽ trỏ
+     * sang một đáp án khác và hiện sai dấu đúng/sai.
+     */
+    optionShuffleRef.current = true;
+    setOptionOrders((prev) => {
+      const next = { ...prev };
+      /*
+       * Tạo sẵn thứ tự cho TOÀN BỘ ngân hàng (không chỉ bộ đang lọc) để lúc chuyển
+       * sang câu khác / đổi bộ lọc không phải sinh thứ tự sau khi đã vẽ — nếu sinh
+       * muộn, người dùng sẽ thấy các đáp án nhảy sang vị trí mới ngay trước mắt.
+       */
+      for (const question of allQuestions) {
+        if (question.type !== 'mcq' || answers[question.id]?.checked) continue;
+        next[question.id] = shuffledIndices(question.options.length);
+      }
+      return next;
+    });
     setPendingAdvance(null);
     setDirection(0);
     setShuffleKey((k) => k + 1);
@@ -1113,7 +1187,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
             >
               <span className="restart-icon-wrap" ref={resetIconRef}><RotateCcw size={14} /></span> Làm lại từ đầu
             </button>
-            <button type="button" className="shuffle-button" onClick={randomize}>
+            <button type="button" className="shuffle-button" onClick={randomize} title="Xáo trộn thứ tự câu hỏi và đáp án A/B/C/D">
               <span className="shuffle-icon-wrap" ref={shuffleIconRef}><Shuffle size={15} /></span> Xáo trộn
             </button>
           </div>
@@ -1221,7 +1295,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
             <div className="question-stage" ref={stageRef}>
               <QuestionCard
                 key={cardKey}
-                item={item}
+                item={cardItem}
                 itemResponse={itemResponse}
                 meta={meta}
                 index={index}
@@ -1232,7 +1306,7 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
                 latestOutcome={latestOutcome}
                 onOpenReport={() => { setReportError(''); setReportReason('Sai đáp án'); setReportOpen(true); }}
                 onZoomFigure={setZoomFigure}
-                onChooseMcq={chooseMcq}
+                onChooseMcq={(optionIndex) => chooseMcq(optionIndex, cardItem?.answer)}
                 onSelectTf={(key, val) => setTfDraft((prev) => ({ ...prev, [key]: val }))}
                 onCheckTf={checkTf}
                 onChangeShort={setShortDraft}
