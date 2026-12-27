@@ -595,3 +595,17 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
   }
   .sample-answer-appear{animation:none}
 }
+
+/*
+ * Motion/GSAP gắn `transform` lên thẻ câu khi chuyển câu. Nếu trình duyệt còn giữ
+ * `will-change` hay layer đồ hoạ sau khi hiệu ứng xong, chữ bên trong bị vẽ lại ở tỉ lệ
+ * lẻ → nhoè. Ép tắt để chữ luôn sắc nét sau khi chuyển câu.
+ */
+.question-panel,.answer-feedback-shell,.sample-answer-shell,.question-nav-bar{will-change:auto!important}
+
+/*
+ * Tắt "scroll anchoring" trong khu vực luyện tập.
+ * Khi chuyển câu, chiều cao thẻ thay đổi và trình duyệt tự bù trừ vị trí cuộn bằng số
+ * lẻ → chữ bị vẽ ở nửa pixel, trông nhoè đúng lúc "chuyển câu xong".
+ */
+.practice-page,.question-stage,.practice-workspace,.question-rail{overflow-anchor:none}

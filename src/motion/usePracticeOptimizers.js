@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { gsap } from 'gsap';
 import { isCompactTouchDevice } from './practice.jsx';
-import { pageScrollTop, scrollPageTo } from '../utils/pageScroll.js';
+import { pageScrollTop, scrollPageTo, snapPageScrollAfterSettle } from '../utils/pageScroll.js';
 
 /*
  * Các bộ xử lý mượt & tối ưu cho màn hình Luyện tập:
@@ -99,6 +99,7 @@ export function useIdleQuestionPrefetch(ordered, index, prewarmText) {
  */
 export function useQuestionScrollAnchor(stageRef, navSeq) {
   const lastSeqRef = useRef(navSeq);
+  const cleanupSnapRef = useRef(null);
   useLayoutEffect(() => {
     if (navSeq === lastSeqRef.current) return undefined;
     lastSeqRef.current = navSeq;
@@ -107,6 +108,14 @@ export function useQuestionScrollAnchor(stageRef, navSeq) {
       if (!stage) return;
       const rect = stage.getBoundingClientRect();
       const compact = isCompactTouchDevice();
+      /*
+       * Mỗi lần đổi câu, trình duyệt có thể tự "neo" vị trí cuộn (scroll anchoring) khi
+       * chiều cao thẻ câu thay đổi — và nó hiệu chỉnh bằng số lẻ. Khung cuộn nằm ở offset
+       * lẻ thì toàn bộ chữ được vẽ ở nửa pixel → nhoè ngay sau khi chuyển câu. Hẹn sẵn
+       * việc làm tròn vị trí sau khi layout ổn định.
+       */
+      cleanupSnapRef.current?.();
+      cleanupSnapRef.current = snapPageScrollAfterSettle(compact ? 160 : 260);
       const topOffset = compact ? 10 : 18;
       const viewportH = window.innerHeight || document.documentElement.clientHeight || 700;
       const isTooHigh = rect.top < topOffset - 4;
@@ -121,9 +130,16 @@ export function useQuestionScrollAnchor(stageRef, navSeq) {
       const targetTop = Math.max(0, Math.round(current + rect.top - topOffset));
       if (Math.abs(current - targetTop) < 6) return;
       scrollPageTo(targetTop, compact ? 'auto' : 'smooth');
+      // Cuộn mượt dài hơn 260ms → hẹn lại việc làm tròn vị trí cho sau khi cuộn dừng.
+      if (!compact) {
+        cleanupSnapRef.current?.();
+        cleanupSnapRef.current = snapPageScrollAfterSettle(900);
+      }
     });
     return () => window.cancelAnimationFrame(raf);
   }, [stageRef, navSeq]);
+
+  useEffect(() => () => { cleanupSnapRef.current?.(); }, []);
 }
 
 /**
