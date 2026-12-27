@@ -555,3 +555,43 @@ button,a,select,input,[role="button"]{-webkit-tap-highlight-color:transparent;to
 .user-avatar.guest-avatar{background:linear-gradient(150deg,#f2f5ee,#e2e9df);border-color:#dde4d8;color:#5f7568}
 .sidebar-user:hover .user-avatar{border-color:#d8c7a4;box-shadow:0 0 0 2px #fbfaf6,0 3px 9px #352e2024;transform:translateY(-1px)}
 @media(max-width:620px){.top-avatar{width:31px;height:31px}.user-avatar{width:31px;height:31px}}
+
+/* ============================================================
+ * Ổn định hiển thị: chữ sắc nét, vào bài không nháy, hiệu ứng mượt hơn
+ * ============================================================ */
+
+/* Khung chờ của trang Luyện tập: thấp lại để nếu có hiện cũng không đẩy trang nhảy */
+.practice-loading--slim{min-height:32vh}
+
+/* Đáp án tham khảo hiện ngay (thay cho AnimatePresence mode="wait" trước đây) */
+@keyframes sampleAnswerIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.sample-answer-appear{animation:sampleAnswerIn .2s cubic-bezier(.22,1,.36,1) both}
+
+/*
+ * Trước đây `.hero-art` và `.subject-card` giữ `will-change:transform` thường trực.
+ * Mỗi phần tử như vậy bị tách thành layer riêng, tốn VRAM và làm chữ bên trong bị
+ * rasterize ở tỉ lệ lẻ → nhoè. Chỉ bật will-change đúng lúc cần (hover/kéo).
+ */
+.hero-art{will-change:auto}
+.subject-card{will-change:auto;transform-style:flat}
+.subject-card:hover{will-change:transform}
+
+/* Chữ trong đáp án không chọn vẫn đọc được rõ (trước đây 0.62 quá nhạt) */
+.answer-option.dim{opacity:.72}
+
+
+/* Giảm chi phí làm mờ nền trên thiết bị cảm ứng */
+@media (hover:none),(pointer:coarse){
+  .confirm-backdrop,.modal-backdrop{backdrop-filter:none;-webkit-backdrop-filter:none}
+}
+
+/* Người dùng bật "giảm chuyển động": tắt animation/transition trang trí, giữ thao tác tức thì */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{
+    animation-duration:.001ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:.001ms!important;
+    scroll-behavior:auto!important;
+  }
+  .sample-answer-appear{animation:none}
+}

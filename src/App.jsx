@@ -14,7 +14,25 @@ import { getApps, initializeApp } from '@firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from '@firebase/auth';
 import { startAntiCheat } from './security/antiCheat.js';
 import { seal } from './security/seal.js';
-const PracticePage = lazy(() => import('./Practice.jsx'));
+const loadPracticePage = () => import('./Practice.jsx');
+const PracticePage = lazy(loadPracticePage);
+/*
+ * Nạp trước mã của trang Luyện tập.
+ *
+ * Trước đây chunk này chỉ được tải đúng lúc bấm vào bài, nên lần đầu vào luôn thấy khung
+ * "Đang mở kho câu hỏi…" rồi nội dung hiện ra — cảm giác trang "nháy một cái". Nạp sẵn
+ * khi máy rảnh (và khi rê chuột/focus vào mục Luyện tập) giúp vào bài gần như tức thì.
+ */
+let practicePrefetchPromise = null;
+function prefetchPracticePage() {
+  if (!practicePrefetchPromise) {
+    practicePrefetchPromise = loadPracticePage().catch((error) => {
+      practicePrefetchPromise = null;
+      console.warn('Không nạp trước được trang Luyện tập', error);
+    });
+  }
+  return practicePrefetchPromise;
+}
 const QuestionAdminPage = lazy(() => import('./QuestionAdmin.jsx'));
 
 const subjectDefaults = [
@@ -466,7 +484,14 @@ function App() {
 
   useEffect(() => {
     const shouldListen = page === 'admin' ? firestoreAdmin : page === 'practice' && practiceLessonQuestions.length === 0;
-    if (!db || !firestoreApi || !shouldListen) { setQuestionOverrides([]); return; }
+    /*
+     * Không xoá `questionOverrides` khi tạm thời không nghe (rời trang Luyện tập rồi vào
+     * lại, hoặc bài có bộ câu riêng): giữ bản gần nhất để lần vào sau vẽ luôn đúng nội
+     * dung, không phải hiện đề gốc rồi "nháy" đổi sang bản đã sửa khi Firestore trả về.
+     * Chỉ khi chưa cấu hình Firestore mới thật sự rỗng.
+     */
+    if (!db || !firestoreApi) { setQuestionOverrides([]); return; }
+    if (!shouldListen) return;
     const { collection, onSnapshot, query, where } = firestoreApi;
     const overrides = collection(db, 'questionOverrides');
     // Learners only need overrides for the active subject; keep the full collection read for admins.
@@ -691,11 +716,32 @@ function App() {
     return matchesText;
   }), [openSubjects, query]);
   const activeLessons = lessons.filter((lesson) => lesson.open && !lesson.removed && openSubjects.some((subject) => subject.id === lesson.subjectId));
+  /*
+   * Danh sách môn truyền sang trang Luyện tập. Trước đây tính inline trong JSX nên mỗi
+   * lần App re-render lại tạo mảng mới → Practice tính lại toàn bộ câu hỏi/đề bài.
+   * useMemo giữ nguyên identity, chỉ đổi khi danh sách môn thật sự thay đổi.
+   */
+  const allowedPracticeSubjects = useMemo(
+    () => openSubjects
+      .filter((subject) => ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry', 'informatics'].includes(subject.id))
+      .map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id),
+    [openSubjects],
+  );
   // Số câu thật sự đang mở: chỉ tính các môn đang bật. Trước đây menu ghi cứng 524
   // nên tắt/xoá môn vẫn thấy 524 câu, gây hiểu nhầm.
   const totalQuestions = openSubjects.reduce((sum, subject) => sum + Number(subject.lessons || 0), 0);
   const completed = Object.values(progress).reduce((sum, count) => sum + Number(count || 0), 0);
   const overall = totalQuestions ? Math.min(100, Math.round((completed / totalQuestions) * 100)) : 0;
+
+  useEffect(() => {
+    if (!practicePrefetchPromise && typeof window !== 'undefined') {
+      const idle = window.requestIdleCallback || ((cb) => window.setTimeout(cb, 1600));
+      const cancelIdle = window.cancelIdleCallback || window.clearTimeout;
+      const id = idle(() => { prefetchPracticePage(); }, { timeout: 3000 });
+      return () => cancelIdle(id);
+    }
+    return undefined;
+  }, []);
 
   function applyReleaseUpdate(version = updateVersion) {
     if (!version) return;
@@ -709,10 +755,14 @@ function App() {
     if (window.location.pathname !== destination) window.history.pushState({}, '', destination);
     setPage(nextPage);
     setMobileNav(false);
-    const isMobile = window.matchMedia?.('(max-width: 850px), (pointer: coarse)').matches;
-    // Dùng helper vì OverlayScrollbars biến <body> thành khung cuộn thật:
-    // window.scrollTo() không có tác dụng trong trường hợp đó.
-    scrollPageToTop(isMobile ? 'auto' : 'smooth');
+    /*
+     * Về đầu trang NGAY khi đổi trang (không dùng cuộn mượt).
+     * Trước đây desktop cuộn mượt trong lúc nội dung trang cũ bị thay bằng trang mới:
+     * trình duyệt vừa chạy animation cuộn vừa dựng lại DOM → thấy rõ một cú "nháy/khựng".
+     * Dùng helper vì OverlayScrollbars biến <body> thành khung cuộn thật (window.scrollTo
+     * không có tác dụng trong trường hợp đó).
+     */
+    scrollPageToTop('auto');
   }
   function launchPractice(subjectId, type = 'all', lessonQuestions = [], progressSubjectId = '') {
     const bankSubjectId = ({ bio: 'biology', chem: 'chemistry' })[subjectId] || subjectId;
@@ -1171,7 +1221,7 @@ function App() {
       <div className="sidebar-label">KHÔNG GIAN HỌC</div>
       <nav className="main-nav">
         <NavButton icon={<LayoutDashboard />} label="Tổng quan" selected={page === 'home'} onClick={() => goTo('home')} />
-        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={openPracticeHub} count={totalQuestions} />
+        <NavButton icon={<Target />} label="Luyện tập" selected={page === 'practice'} onClick={openPracticeHub} onPointerEnter={prefetchPracticePage} onFocus={prefetchPracticePage} count={totalQuestions} />
         <NavButton icon={<BookOpen />} label="Môn học" selected={page === 'subjects'} onClick={() => goTo('subjects')} count={visibleSubjects.length} />
         <NavButton icon={<CalendarDays />} label="Lịch kiểm tra" selected={page === 'schedule'} onClick={() => goTo('schedule')} />
         <NavButton icon={<Activity />} label="Tiến độ học" selected={page === 'stats'} onClick={() => goTo('stats')} />
@@ -1212,7 +1262,7 @@ function App() {
             và người dùng thấy trang "nhảy". Chỉ animate lúc vào trang là đủ. */}
         <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate">
         {page === 'home' && <Dashboard subjects={openSubjects} lessons={activeLessons} progress={progress} overall={overall} completed={completed} onPage={goTo} onStart={startLesson} onOpenSubject={(subject) => openPractice(subject.id)} onSetFilter={setFilter} onQuery={setQuery} />}
-        {page === 'practice' && <Suspense fallback={<div className="practice-loading"><Sparkles size={20}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={openSubjects.filter((subject) => ['bio', 'biology', 'physics', 'physicsExtra', 'chem', 'chemistry', 'informatics'].includes(subject.id)).map((subject) => ({ bio: 'biology', chem: 'chemistry' })[subject.id] || subject.id)} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
+        {page === 'practice' && <Suspense fallback={<div className="practice-loading practice-loading--slim"><Sparkles size={18}/><span>Đang mở kho câu hỏi…</span></div>}><PracticePage reportReady={USE_EMAIL_REPORTS || (USE_REALTIME_REPORTS ? Boolean(realtimeDb && realtimeApi) : Boolean(db && firestoreApi))} reportViaEmail={USE_EMAIL_REPORTS} reporterEmail={user?.email || ''} updateVersion={updateVersion} onApplyUpdate={applyReleaseUpdate} initialSubject={practiceSubject} initialType={practiceType} allowedSubjects={allowedPracticeSubjects} questionOverrides={questionOverrides} lessonQuestions={practiceLessonQuestions} onReportQuestion={reportQuestion} onSubjectChange={(value) => { setPracticeSubject(value); setPracticeLessonQuestions([]); }} onExit={() => goTo('home')} /></Suspense>}
         {page === 'subjects' && <SubjectsPage subjects={filteredSubjects} query={query} onStart={(subject) => openPractice(subject.id)} admin={admin} onAdd={() => { setEditing(null); setModal('subject'); }} />}
         {page === 'schedule' && <SchedulePage lessons={activeLessons} subjects={openSubjects} onStart={startLesson} onAdd={() => { setEditing(null); setModal('lesson'); }} admin={admin} />}
         {page === 'stats' && <StatsPage subjects={openSubjects} progress={progress} completed={completed} overall={overall} onReset={resetProgress} />}
@@ -1228,8 +1278,8 @@ function App() {
   </div>;
 }
 
-function NavButton({ icon, label, selected, onClick, count }) {
-  return <button className={`nav-item ${selected ? 'selected' : ''}`} onClick={onClick}>{selected && <motion.i layoutId="nav-pill" className="nav-pill" transition={navPillSpring} />}{icon}<span>{label}</span>{count !== undefined && <small>{count}</small>}</button>;
+function NavButton({ icon, label, selected, onClick, count, ...rest }) {
+  return <button className={`nav-item ${selected ? 'selected' : ''}`} onClick={onClick} {...rest}>{selected && <motion.i layoutId="nav-pill" className="nav-pill" transition={navPillSpring} />}{icon}<span>{label}</span>{count !== undefined && <small>{count}</small>}</button>;
 }
 
 function Dashboard({ subjects, lessons, progress, overall, completed, onPage, onStart, onOpenSubject, onSetFilter, onQuery }) {

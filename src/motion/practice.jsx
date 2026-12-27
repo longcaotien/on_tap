@@ -15,21 +15,32 @@ export const PRACTICE_EXIT_EASE = [0.4, 0, 1, 1];
 export const checkPopSpring = { type: 'spring', stiffness: 520, damping: 24, mass: 0.6 };
 export const modalSpring = { type: 'spring', stiffness: 420, damping: 32, mass: 0.82 };
 
+/** Người dùng có bật "giảm chuyển động" ở hệ điều hành/trình duyệt? */
+export function prefersReducedMotion() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 /** Nhận diện điện thoại / thiết bị cảm ứng để ưu tiên chuyển động siêu nhẹ 60fps. */
 export function isCompactTouchDevice() {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(max-width: 850px), (hover: none), (pointer: coarse)').matches;
 }
 
-/** Chuyển câu tức thì (không delay exit) — chỉ trượt GPU x/y + opacity cho cảm giác mượt & bắt tay. */
+/*
+ * Chuyển câu tức thì (không delay exit) — chỉ trượt GPU theo x/y.
+ *
+ * KHÔNG animate opacity ở đây: thẻ câu được remount cho MỖI câu (key đổi), nên trước đây
+ * toàn bộ đề bài + đáp án luôn bắt đầu ở opacity 0.25 rồi mới đậm dần → mắt thấy như
+ * "nháy một cái" và "chữ bị mờ". Bỏ fade, chỉ giữ trượt ngang/dọc.
+ */
 export const questionCardVariants = {
   enter: (direction = 0) => (
     direction === 0
-      ? { opacity: 0.25, y: 10 }
-      : { opacity: 0.25, x: direction > 0 ? 22 : -22 }
+      ? { y: 10 }
+      : { x: direction > 0 ? 22 : -22 }
   ),
   center: {
-    opacity: 1,
     x: 0,
     y: 0,
     transition: { duration: 0.22, ease: PRACTICE_EASE },
@@ -207,13 +218,16 @@ export function usePracticeEntrance(scopeRef, enabled = true) {
       const addFrom = (selector, vars, position) => {
         if (scope.querySelector(selector)) tl.from(selector, vars, position);
       };
-      addFrom('.practice-topline', { y: -8, autoAlpha: 0, duration: 0.3, clearProps: 'transform,opacity,visibility' });
-      addFrom('.practice-heading > *', { y: 10, autoAlpha: 0, duration: 0.36, stagger: 0.05, clearProps: 'transform,opacity,visibility' }, 0.04);
-      addFrom('.practice-controls > *', { y: 8, autoAlpha: 0, duration: 0.32, stagger: 0.04, clearProps: 'transform,opacity,visibility' }, 0.1);
-      addFrom('.practice-types', { y: 6, autoAlpha: 0, duration: 0.3, clearProps: 'transform,opacity,visibility' }, 0.16);
-      addFrom('.practice-progress', { y: 6, autoAlpha: 0, duration: 0.3, clearProps: 'transform,opacity,visibility' }, 0.2);
-      addFrom('.question-rail', { x: -12, autoAlpha: 0, duration: 0.36, clearProps: 'transform,opacity,visibility' }, 0.22);
-      addFrom('.question-stage', { y: 12, autoAlpha: 0, duration: 0.38, clearProps: 'transform,opacity,visibility' }, 0.24);
+      /*
+       * Chỉ animate phần "khung" nhỏ phía trên. KHÔNG fade `.question-stage` và
+       * `.question-rail`: hai khối này chứa toàn bộ đề bài và danh sách câu, fade từ
+       * opacity 0 khiến người dùng thấy nội dung "nháy" đúng lúc vừa vào bài.
+       */
+      addFrom('.practice-topline', { y: -8, autoAlpha: 0, duration: 0.24, clearProps: 'transform,opacity,visibility' });
+      addFrom('.practice-heading > *', { y: 8, autoAlpha: 0, duration: 0.28, stagger: 0.04, clearProps: 'transform,opacity,visibility' }, 0.02);
+      addFrom('.practice-controls > *', { y: 6, autoAlpha: 0, duration: 0.26, stagger: 0.03, clearProps: 'transform,opacity,visibility' }, 0.06);
+      addFrom('.practice-types', { y: 5, autoAlpha: 0, duration: 0.24, clearProps: 'transform,opacity,visibility' }, 0.1);
+      addFrom('.practice-progress', { y: 5, autoAlpha: 0, duration: 0.24, clearProps: 'transform,opacity,visibility' }, 0.12);
     }, scope);
     return () => ctx.revert();
   }, [scopeRef, enabled]);
@@ -259,22 +273,27 @@ export function useProgressBarMotion(positionRef, answeredRef, sheenRef, positio
 
 /** Stagger lựa chọn trên desktop; mobile bỏ qua để không đánh nhau với hiệu ứng trượt thẻ câu. */
 export function playQuestionContentStagger(panelEl) {
-  if (!panelEl || isCompactTouchDevice()) return undefined;
+  if (!panelEl || isCompactTouchDevice() || prefersReducedMotion()) return undefined;
   const targets = panelEl.querySelectorAll('.answer-option, .statement-card, .short-item');
   if (!targets.length) return undefined;
   const limited = Array.from(targets).slice(0, 8);
+  /*
+   * Chỉ trượt dọc, KHÔNG bắt đầu từ opacity 0.4.
+   * Trước đây nếu người dùng bấm đáp án ngay khi thẻ câu vừa hiện, tween phản hồi
+   * (`overwrite: 'auto'`) có thể cắt ngang tween này và để lại opacity dở dang →
+   * chữ trông bị mờ cho tới lần đổi câu sau.
+   */
   return gsap.fromTo(
     limited,
-    { y: 7, autoAlpha: 0.4 },
+    { y: 7 },
     {
       y: 0,
-      autoAlpha: 1,
-      duration: 0.24,
-      stagger: 0.03,
-      delay: 0.04,
+      duration: 0.22,
+      stagger: 0.028,
+      delay: 0.03,
       ease: 'power3.out',
       overwrite: 'auto',
-      clearProps: 'transform,opacity,visibility',
+      clearProps: 'transform',
     },
   );
 }
@@ -408,6 +427,7 @@ export function playRailButtonPulse(gridEl, buttonIndex, isCorrect) {
 
 /** Sóng xáo trộn cho danh sách câu (giới hạn ít nút trên điện thoại để luôn mượt). */
 export function playShuffleWave(gridEl, iconEl) {
+  if (prefersReducedMotion()) return undefined;
   const cleanups = [];
   if (iconEl) {
     const spin = gsap.fromTo(
@@ -423,15 +443,14 @@ export function playShuffleWave(gridEl, iconEl) {
     if (subset.length) {
       const wave = gsap.fromTo(
         subset,
-        { scale: 0.88, autoAlpha: 0.55 },
+        { scale: 0.88 },
         {
           scale: 1,
-          autoAlpha: 1,
-          duration: 0.24,
-          stagger: { each: 0.01, from: 'random' },
+          duration: 0.22,
+          stagger: { each: 0.009, from: 'random' },
           ease: 'power2.out',
           overwrite: 'auto',
-          clearProps: 'transform,opacity,visibility',
+          clearProps: 'transform',
         },
       );
       cleanups.push(() => wave.kill());
@@ -442,6 +461,7 @@ export function playShuffleWave(gridEl, iconEl) {
 
 /** Hiệu ứng đặt lại bài làm: xoay ngược icon và lướt nhẹ thanh danh sách câu. */
 export function playResetWave(gridEl, iconEl) {
+  if (prefersReducedMotion()) return undefined;
   const cleanups = [];
   if (iconEl) {
     const spin = gsap.fromTo(
@@ -457,15 +477,14 @@ export function playResetWave(gridEl, iconEl) {
     if (subset.length) {
       const wave = gsap.fromTo(
         subset,
-        { scale: 0.9, autoAlpha: 0.5 },
+        { scale: 0.9 },
         {
           scale: 1,
-          autoAlpha: 1,
-          duration: 0.22,
-          stagger: 0.01,
+          duration: 0.2,
+          stagger: 0.009,
           ease: 'power2.out',
           overwrite: 'auto',
-          clearProps: 'transform,opacity,visibility',
+          clearProps: 'transform',
         },
       );
       cleanups.push(() => wave.kill());
@@ -476,20 +495,19 @@ export function playResetWave(gridEl, iconEl) {
 
 /** Đổi bộ lọc môn/loại/chuyên đề: lướt nhẹ các ô đang hiện trên thanh danh sách câu. */
 export function playRailRefreshWave(gridEl) {
-  if (!gridEl || isCompactTouchDevice()) return undefined;
+  if (!gridEl || isCompactTouchDevice() || prefersReducedMotion()) return undefined;
   const subset = Array.from(gridEl.children).slice(0, 30);
   if (!subset.length) return undefined;
   return gsap.fromTo(
     subset,
-    { scale: 0.92, autoAlpha: 0.5 },
+    { scale: 0.92 },
     {
       scale: 1,
-      autoAlpha: 1,
-      duration: 0.2,
-      stagger: 0.009,
+      duration: 0.18,
+      stagger: 0.008,
       ease: 'power2.out',
       overwrite: 'auto',
-      clearProps: 'transform,opacity,visibility',
+      clearProps: 'transform',
     },
   );
 }
@@ -525,7 +543,10 @@ export function useRailAutoScroll(gridRef, index, filterKey) {
       }
 
       if (targetLeft !== grid.scrollLeft || targetTop !== grid.scrollTop) {
-        grid.scrollTo({ left: targetLeft, top: targetTop, behavior: 'smooth' });
+        // Trên điện thoại cuộn ngay: trước đây vừa cuộn mượt thanh câu vừa cuộn mượt
+        // trang (useQuestionScrollAnchor) nên hai animation tranh nhau → cảm giác "khựng".
+        const behavior = isCompactTouchDevice() || prefersReducedMotion() ? 'auto' : 'smooth';
+        grid.scrollTo({ left: targetLeft, top: targetTop, behavior });
       }
     });
     return () => window.cancelAnimationFrame(raf);

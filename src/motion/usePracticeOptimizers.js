@@ -47,9 +47,14 @@ function extractImageUrls(question) {
  */
 export function useIdleQuestionPrefetch(ordered, index, prewarmText) {
   useEffect(() => {
-    if (!ordered?.length) return undefined;
+    if (!ordered?.length || document.hidden) return undefined;
     const cancel = scheduleIdle(() => {
-      const neighbors = [ordered[index + 1], ordered[index + 2], ordered[index - 1]].filter(Boolean);
+      if (document.hidden) return;
+      // Trên điện thoại chỉ nạp trước 1 câu kế: KaTeX + ảnh của 3 câu cùng lúc là quá
+      // nặng cho main thread, dễ đúng lúc người dùng vừa bấm đáp án → thấy "khựng".
+      const neighbors = isCompactTouchDevice()
+        ? [ordered[index + 1]].filter(Boolean)
+        : [ordered[index + 1], ordered[index + 2], ordered[index - 1]].filter(Boolean);
       for (const q of neighbors) {
         if (prewarmText && !q.rawHtml) {
           prewarmText(q.prompt);

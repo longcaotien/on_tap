@@ -424,32 +424,28 @@ function QuestionCard({
       {item.type === 'short' && !item.items?.length && (
         <div className="sample-answer">
           <p>Hãy tự trả lời trước, sau đó mở đáp án tham khảo.</p>
-          <AnimatePresence mode="wait" initial={false}>
-            {itemResponse?.revealed ? (
-              <motion.div
-                key="sample-text"
-                className="sample-answer-shell"
-                variants={drawerVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-              >
-                <div className="sample-answer-text">
-                  <b>Đáp án tham khảo</b>
-                  <RichText value={item.sampleAnswer || ''} raw={item.rawHtml} />
-                </div>
-              </motion.div>
-            ) : (
-              <button
-                key="sample-btn"
-                type="button"
-                className="check-answer-button"
-                onClick={onRevealSample}
-              >
-                Xem đáp án <ArrowRight size={15} />
-              </button>
-            )}
-          </AnimatePresence>
+          {/*
+            * Trước đây bọc `AnimatePresence mode="wait"`: nút "Xem đáp án" phải chạy xong
+            * hiệu ứng thoát (0.12s) rồi mới tới đáp án vào (0.22s) → giữa hai trạng thái
+            * luôn có một khoảng trống, mắt thấy như "nháy". Giờ đổi trạng thái ngay và
+            * chỉ fade nhẹ phần đáp án bằng CSS.
+            */}
+          {itemResponse?.revealed ? (
+            <div className="sample-answer-shell sample-answer-appear">
+              <div className="sample-answer-text">
+                <b>Đáp án tham khảo</b>
+                <RichText value={item.sampleAnswer || ''} raw={item.rawHtml} />
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="check-answer-button"
+              onClick={onRevealSample}
+            >
+              Xem đáp án <ArrowRight size={15} />
+            </button>
+          )}
         </div>
       )}
 
@@ -1000,6 +996,12 @@ export default function PracticePage({ initialSubject = 'biology', initialType =
       if (/quota|resource-exhausted|chưa phản hồi xác nhận|thời gian chờ/i.test(message)) setReportCooldownUntil(Date.now() + 60_000);
     } finally { setReportSaving(false); }
   }
+
+  // Nếu danh sách câu co lại (đổi bộ lọc, câu bị tạm đóng từ quản trị) thì kéo chỉ số
+  // về câu cuối còn tồn tại, tránh rơi vào trạng thái "Không tìm thấy câu hỏi" oan.
+  useEffect(() => {
+    if (index > 0 && index > ordered.length - 1) setIndex(Math.max(0, ordered.length - 1));
+  }, [ordered.length, index]);
 
   useEffect(() => {
     if (availableSubjects.includes(subject)) return;

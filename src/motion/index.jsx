@@ -10,13 +10,23 @@ import { MotionConfig } from 'motion/react';
 
 /** Bọc app để chia sẻ cấu hình chuyển động giữa các thành phần. */
 export function MotionProvider({ children }) {
-  return <MotionConfig reducedMotion="never">{children}</MotionConfig>;
+  // "user" = tôn trọng thiết lập giảm chuyển động của hệ điều hành/trình duyệt.
+  // Trước đây để "never" nên máy nào bật "Reduce motion" vẫn chạy đủ hiệu ứng → dễ giật.
+  return <MotionConfig reducedMotion="user">{children}</MotionConfig>;
 }
 
+/*
+ * Chuyển trang chỉ dùng opacity.
+ *
+ * Trước đây có thêm `y: 8 → 0`: mỗi lần đổi trang, Motion gắn `transform` lên cả khối
+ * `.page-motion`, biến toàn bộ nội dung thành một layer được GPU rasterize một lần rồi
+ * hợp thành — trên máy tỉ lệ màn hình lẻ (125%/150%) chữ bị nhoè và hay "nháy" khi
+ * khối vừa mount. Bỏ dịch chuyển giúp chữ sắc nét và chuyển trang nhẹ hơn.
+ */
 export const pageTransition = {
-  initial: { opacity: 0, y: 8 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } },
-  exit: { opacity: 0, y: -4, transition: { duration: 0.08, ease: 'easeIn' } },
+  initial: { opacity: 0 },
+  animate: { opacity: 1, transition: { duration: 0.16, ease: [0.22, 1, 0.36, 1] } },
+  exit: { opacity: 0, transition: { duration: 0.08, ease: 'easeIn' } },
 };
 
 export const toastMotion = {
@@ -109,18 +119,28 @@ export function useTilt(ref, { max = 5, lift = 3 } = {}) {
       const ry = gsap.quickTo(el, 'rotationY', { duration: 0.5, ease: 'power3.out' });
       const y = gsap.quickTo(el, 'y', { duration: 0.4, ease: 'power3.out' });
       gsap.set(el, { transformPerspective: 900 });
+      /*
+       * Đo kích thước thẻ MỘT lần khi con trỏ đi vào, không đo lại ở mỗi `pointermove`.
+       * `getBoundingClientRect()` trong pointermove buộc trình duyệt đồng bộ layout ở
+       * từng sự kiện → rê chuột qua lưới thẻ bị "khựng".
+       */
+      let box = null;
+      const measure = () => { box = el.getBoundingClientRect(); };
       const move = (event) => {
-        const box = el.getBoundingClientRect();
+        if (!box || !box.width || !box.height) measure();
+        if (!box || !box.width || !box.height) return;
         const px = (event.clientX - box.left) / box.width - 0.5;
         const py = (event.clientY - box.top) / box.height - 0.5;
         ry(px * max * 2);
         rx(-py * max * 2);
         y(-lift);
       };
-      const leave = () => { rx(0); ry(0); y(0); };
+      const leave = () => { box = null; rx(0); ry(0); y(0); };
+      el.addEventListener('pointerenter', measure);
       el.addEventListener('pointermove', move);
       el.addEventListener('pointerleave', leave);
       return () => {
+        el.removeEventListener('pointerenter', measure);
         el.removeEventListener('pointermove', move);
         el.removeEventListener('pointerleave', leave);
         gsap.set(el, { clearProps: 'transform' });
@@ -139,15 +159,21 @@ export function useMagnet(ref, strength = 0.22) {
     mm.add('(hover: hover) and (pointer: fine)', () => {
       const x = gsap.quickTo(el, 'x', { duration: 0.45, ease: 'power3.out' });
       const y = gsap.quickTo(el, 'y', { duration: 0.45, ease: 'power3.out' });
+      // Như useTilt: đo một lần khi trỏ vào thay vì đo lại mỗi lần di chuyển.
+      let box = null;
+      const measure = () => { box = el.getBoundingClientRect(); };
       const move = (event) => {
-        const box = el.getBoundingClientRect();
+        if (!box || !box.width || !box.height) measure();
+        if (!box || !box.width || !box.height) return;
         x((event.clientX - (box.left + box.width / 2)) * strength);
         y((event.clientY - (box.top + box.height / 2)) * strength);
       };
-      const leave = () => { x(0); y(0); };
+      const leave = () => { box = null; x(0); y(0); };
+      el.addEventListener('pointerenter', measure);
       el.addEventListener('pointermove', move);
       el.addEventListener('pointerleave', leave);
       return () => {
+        el.removeEventListener('pointerenter', measure);
         el.removeEventListener('pointermove', move);
         el.removeEventListener('pointerleave', leave);
         gsap.set(el, { clearProps: 'transform' });
