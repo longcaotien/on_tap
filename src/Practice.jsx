@@ -503,7 +503,7 @@ const QuestionNavBar = memo(function QuestionNavBar({ index, total, direction, p
 
 const QuestionRail = memo(function QuestionRail({
   ordered, answers, index, answered, filteredLength, subjectCount, metaName,
-  railFilter, onRailFilter, railGridRef, onGoTo,
+  railFilter, onRailFilter, railGridRef, onGoTo, onRetryWrong, wrongCount,
 }) {
   const visibleEntries = useMemo(() => ordered.map((q, i) => ({ q, i })).filter(({ q }) => {
     const qAns = answers[q.id];
@@ -524,6 +524,11 @@ const QuestionRail = memo(function QuestionRail({
         <button type="button" role="tab" aria-selected={railFilter === 'todo'} className={railFilter === 'todo' ? 'active' : ''} onClick={() => onRailFilter('todo')}>Chưa làm</button>
         <button type="button" role="tab" aria-selected={railFilter === 'wrong'} className={railFilter === 'wrong' ? 'active' : ''} onClick={() => onRailFilter('wrong')}>Làm sai</button>
       </div>
+      {wrongCount > 0 && (
+        <button type="button" className="retry-wrong-button" onClick={onRetryWrong}>
+          <RotateCcw size={14} /> Làm lại câu sai <b>{wrongCount}</b>
+        </button>
+      )}
       <div className="question-index-grid" ref={railGridRef}>
         {visibleEntries.length ? visibleEntries.map(({ q, i }) => {
           const qAns = answers[q.id];
@@ -1166,6 +1171,24 @@ export default function PracticePage({
                 onRailFilter={setRailFilter}
                 railGridRef={railGridRef}
                 onGoTo={goToQuestion}
+                wrongCount={filtered.filter((q) => (answers[q.id]?.checked || answers[q.id]?.selfRated) && !answers[q.id]?.correct).length}
+                onRetryWrong={() => {
+                  const wrongIds = filtered.filter((q) => (answers[q.id]?.checked || answers[q.id]?.selfRated) && !answers[q.id]?.correct).map((q) => q.id);
+                  if (!wrongIds.length) return;
+                  const wrongSet = new Set(wrongIds);
+                  setAnswers((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !wrongSet.has(id))));
+                  setTfDraft((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !wrongIds.some((id) => key.startsWith(`${id}:`)))));
+                  setCustomOrder(wrongIds);
+                  setRailFilter('all');
+                  setIndex(0);
+                  setShortDraft('');
+                  setPendingAdvance(null);
+                  setDirection(0);
+                  setProgressPulse((k) => k + 1);
+                  setNavSeq((k) => k + 1);
+                  streakRef.current = 0;
+                  setStreak(0);
+                }}
               />
 
               <div className="question-stage" ref={stageRef}>
