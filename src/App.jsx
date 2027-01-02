@@ -6,7 +6,7 @@ import {
 import { AnimatePresence, motion } from 'motion/react';
 import { GoogleAuthProvider, signInWithPopup, signOut } from '@firebase/auth';
 import bank from './data/questionBank.json';
-import { navPillSpring, pageTransition, toastMotion, usePanelEntrance } from './motion/index.jsx';
+import { navPillSpring, toastMotion } from './motion/index.jsx';
 import { detectInAppBrowser, isInAppAuthError } from './utils/inAppBrowser.js';
 import { scrollPageToTop } from './utils/pageScroll.js';
 import { useConfirm } from './ui/confirm.jsx';
@@ -116,7 +116,6 @@ function App() {
   const remoteListening = useRef(false);
   const writeSequence = useRef(0);
   const currentPageRef = useRef(page);
-  const pageContentRef = useRef(null);
   const presenceHeartbeatRef = useRef(null);
   currentPageRef.current = page;
   const confirm = useConfirm();
@@ -129,8 +128,6 @@ function App() {
   const isEmailBlocked = ownAccessEntry?.decision === 'block';
   const isEmailAllowed = ownAccessEntry?.decision === 'allow';
   const accessDenied = !admin && (isEmailBlocked || (accessPolicy.mode === 'allowlist' && (!signedInEmail || !isEmailAllowed)));
-
-  usePanelEntrance(pageContentRef, page, { enabled: accessPolicyReady && accessCheckReady });
 
   const refreshPracticeMetrics = useCallback(() => {
     const next = computePracticeMetrics();
@@ -986,12 +983,12 @@ function App() {
           </div>
         </header>
 
-        <div className="page-content" ref={pageContentRef}>
+        <div className="page-content">
           {!user && inAppBrowser.isInApp && !inAppBannerDismissed && (
             <InAppBrowserNotice browser={inAppBrowser} variant="banner" onToast={setToast} onDismiss={() => setInAppBannerDismissed(true)} />
           )}
 
-          <motion.div className="page-motion" key={page} variants={pageTransition} initial="initial" animate="animate">
+          <div className="page-motion" key={page}>
             {page === 'home' && (
               <Dashboard
                 subjects={openSubjects}
@@ -1094,7 +1091,7 @@ function App() {
             ) : (
               <AdminLockPage onHome={() => goTo('home')} onLogin={() => { setAuthError(''); setModal('login'); }} />
             ))}
-          </motion.div>
+          </div>
         </div>
 
         <footer className="page-footer">
