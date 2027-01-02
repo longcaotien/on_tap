@@ -1,0 +1,189 @@
+/* ==========================================================================
+   React Bits-inspired Micro-interaction Primitives
+   Lightweight GPU-only animations with zero layout thrash & reduced-motion support
+   ========================================================================== */
+
+/* SpotlightCard: cursor-tracking radial spotlight glow */
+.rb-spotlight-card {
+  --spot-x: 50%;
+  --spot-y: 50%;
+  --spot-color: rgba(45, 106, 79, 0.11);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.rb-spotlight-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.32s var(--ease-out);
+  background: radial-gradient(
+    360px circle at var(--spot-x) var(--spot-y),
+    var(--spot-color),
+    transparent 65%
+  );
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rb-spotlight-card:hover::before {
+    opacity: 1;
+  }
+}
+
+.rb-spotlight-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ShinyText: refined warm light sweep on kickers/badges */
+.rb-shiny-text {
+  background: linear-gradient(
+    110deg,
+    currentColor 34%,
+    rgba(255, 252, 245, 0.92) 50%,
+    currentColor 66%
+  );
+  background-size: 260% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: rbShinySweep 5.5s linear infinite;
+}
+
+@keyframes rbShinySweep {
+  0% { background-position: 140% center; }
+  100% { background-position: -140% center; }
+}
+
+/* SoftAurora: calm, paper-friendly organic mesh backdrop inside Hero */
+.rb-soft-aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+  border-radius: inherit;
+}
+
+.rb-aurora-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(52px);
+  opacity: 0.55;
+  will-change: transform;
+}
+
+.rb-aurora-orb--one {
+  width: 380px;
+  height: 380px;
+  top: -140px;
+  right: 8%;
+  background: radial-gradient(circle, rgba(169, 211, 185, 0.85), transparent 72%);
+  animation: rbAuroraFloatA 16s ease-in-out infinite;
+}
+
+.rb-aurora-orb--two {
+  width: 300px;
+  height: 300px;
+  bottom: -140px;
+  left: 28%;
+  background: radial-gradient(circle, rgba(242, 204, 143, 0.65), transparent 72%);
+  animation: rbAuroraFloatB 19s ease-in-out infinite;
+}
+
+.rb-aurora-orb--three {
+  width: 240px;
+  height: 240px;
+  top: 20%;
+  right: -60px;
+  background: radial-gradient(circle, rgba(224, 134, 96, 0.34), transparent 72%);
+  animation: rbAuroraFloatA 22s ease-in-out infinite reverse;
+}
+
+.rb-aurora-grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.38;
+  background-image:
+    linear-gradient(rgba(31, 61, 48, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(31, 61, 48, 0.055) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 85% 90% at 72% 45%, #000 30%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 85% 90% at 72% 45%, #000 30%, transparent 100%);
+}
+
+@keyframes rbAuroraFloatA {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-18px, 14px, 0) scale(1.06); }
+}
+
+@keyframes rbAuroraFloatB {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(20px, -12px, 0) scale(1.05); }
+}
+
+/* BlurText: crisp editorial headline words (clears filter on settle) */
+.rb-blur-text {
+  display: inline;
+}
+
+.rb-blur-word {
+  display: inline-block;
+  margin-right: 0.24em;
+  opacity: 1;
+}
+
+.rb-blur-word:last-child {
+  margin-right: 0;
+}
+
+/* ClickSpark overlay burst */
+.rb-spark-layer,
+.spark-burst-layer {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 20;
+  overflow: visible;
+}
+
+.spark-dot {
+  position: absolute;
+  left: -3px;
+  top: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.spark-glyph {
+  position: absolute;
+  left: -7px;
+  top: -8px;
+  font-size: 13px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+/* Magnetic wrapper */
+.rb-magnet {
+  display: inline-flex;
+}
+
+/* Disable continuous ambient animations on touch/mobile */
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .rb-aurora-orb {
+    animation: none;
+    will-change: auto;
+  }
+  .rb-shiny-text {
+    animation: none;
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+  }
+}
